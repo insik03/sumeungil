@@ -1,5 +1,6 @@
 "use client";
 
+import { congestionValue } from "../../lib/congestionDisplay";
 import { MouseEventHandler, useEffect, useState } from "react";
 import Link from "next/link";
 import { SavedSpot } from "../../lib/savedSpotsStorage";
@@ -108,7 +109,7 @@ export default function SavedSpotCard({ spot, onRemove }: SavedSpotCardProps) {
               <span className={`badge ${levelMeta.badgeClass}`}>
                 <span className="badge__icon" aria-hidden="true"></span>
                 {levelMeta.label}
-                {spot.congestion?.index != null ? ` ${Math.round(spot.congestion.index)}%` : ""}
+                {spot.congestion?.index != null ? ` ${congestionValue(spot.congestion.index)}%` : ""}
               </span>
             )}
           </div>

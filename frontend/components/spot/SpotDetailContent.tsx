@@ -1,5 +1,6 @@
 "use client";
 
+import { congestionValue } from "../../lib/congestionDisplay";
 import GeminiMark from "../GeminiMark";
 import { useEffect, useState } from "react";
 import Link from "next/link";
@@ -291,7 +292,7 @@ export default function SpotDetailContent({ contentId }: SpotDetailContentProps)
             <span className={`badge ${levelMeta.badgeClass}`}>
               <span className="badge__icon" aria-hidden="true"></span>
               예상 혼잡도 {levelMeta.label}
-              {data.congestion?.index != null ? ` ${Math.round(data.congestion.index)}%` : ""}
+              {data.congestion?.index != null ? ` ${congestionValue(data.congestion.index)}%` : ""}
             </span>
           ) : (
             <span className="badge badge--unknown">

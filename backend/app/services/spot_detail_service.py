@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from weakref import WeakValueDictionary
 
 from ..ai import tag_registry
 from ..ai.summarizer import Summarizer
@@ -44,6 +45,9 @@ OVERVIEW_CACHE_TTL_SEC = 24 * 60 * 60
 
 # 원천 실패(429/타임아웃)를 굳히지 않되 폭주도 막는 짧은 음성 캐시 TTL.
 DETAIL_FAIL_TTL_SEC = 10 * 60
+_detail_locks: WeakValueDictionary[tuple[asyncio.AbstractEventLoop, int, int], asyncio.Lock] = (
+    WeakValueDictionary()
+)
 
 # ai_summary(로컬 LLM 3줄 요약) 캐시 TTL. overview 캐시와 별도 키(성공분만 캐시).
 SUMMARY_CACHE_TTL_SEC = 24 * 60 * 60
@@ -147,14 +151,23 @@ def build_recommended_for(spot: SpotRecord) -> list[str]:
 async def _get_detail_fields(content_id: int, cache: Cache) -> dict:
     """detailCommon2 소개글+대표이미지를 한 번의 호출로. 캐시 우선.
 
-    반환 {"overview": str|None, "image_url": str|None}. 원천 실패 시 둘 다 None(엔드포인트는 계속 200,
-    캐시하지 않아 다음 호출에 재시도). overview/image 없음(None)도 캐시해 재호출을 막는다(null 캐시).
+    동일 스팟의 동시 캐시 미스는 원천 요청 하나로 합친다. 원천 장애는 짧게 캐시한다.
     """
     key = f"spot_overview:{content_id}"  # overview·image 를 함께 담는 detail 캐시(같은 원천 호출)
     cached = await cache.get(key)
     if cached is not None:
         return {"overview": cached.get("overview"), "image_url": cached.get("image_url")}
 
+    lock_key = (asyncio.get_running_loop(), id(cache), content_id)
+    lock = _detail_locks.setdefault(lock_key, asyncio.Lock())
+    async with lock:
+        cached = await cache.get(key)
+        if cached is not None:
+            return {"overview": cached.get("overview"), "image_url": cached.get("image_url")}
+        return await _fetch_detail_fields(content_id, cache, key)
+
+
+async def _fetch_detail_fields(content_id: int, cache: Cache, key: str) -> dict:
     try:
         item = await tourapi_detail_client.fetch_detail_common(content_id)
     except TourApiDetailError as exc:
@@ -291,7 +304,7 @@ async def _get_ai_summary(
 
 # ---------- visit_tip (부록 M additive) — 이 스팟의 한적한 날/붐비는 날 ----------
 
-# 상세 화면 문구가 "이번 주~다음 주"라 2주 윈도우로 본다(forecast 기본값과 동일).
+# 상세 예보와 전광판의 조회 기간을 일치시킨다.
 VISIT_TIP_DAYS = congestion_service.FORECAST_DAYS_DEFAULT
 
 
@@ -328,7 +341,7 @@ async def _visit_tip(
     )
     if sf.best_day is None or sf.worst_day is None:
         return None
-    return VisitTip(best_day=sf.best_day, worst_day=sf.worst_day, days=days)
+    return VisitTip(best_day=sf.best_day, worst_day=sf.worst_day, days=len(sf.daily), daily=sf.daily)
 
 
 def _region_name(region_code: str) -> str | None:

@@ -21,6 +21,9 @@ import { API_BASE } from "../lib/api";
  * ## 관리자 화면은 보내지 않는다
  * 운영자가 콘솔을 볼 때마다 방문자 수가 오르면 자기 통계를 자기가 오염시킨다.
  */
+// 이 문서(탭)에서 보내는 첫 비콘인가. 새로고침·새 탭이면 다시 true 로 시작한다.
+let firstView = true;
+
 export default function VisitBeacon() {
   const pathname = usePathname();
 
@@ -30,10 +33,23 @@ export default function VisitBeacon() {
     if (pathname === "/ops-37878f1b71" || pathname.startsWith("/ops-37878f1b71/")) return;
 
     try {
+      // 유입 경로(2026-12-30) — 리퍼러의 **호스트명만** 보낸다. 경로·쿼리 파라미터(검색어 등)는
+      // 브라우저 밖으로 내보내지 않는다. 첫 화면만 실제 리퍼러이고, 이후 화면 이동은 우리 사이트다.
+      let ref = "";
+      if (firstView) {
+        try {
+          if (document.referrer) ref = new URL(document.referrer).hostname;
+        } catch {
+          /* 해석할 수 없는 리퍼러는 직접 접속으로 둔다 */
+        }
+      } else {
+        ref = window.location.hostname;
+      }
+      firstView = false;
       void fetch(`${API_BASE}/api/v1/visit`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ path: pathname }),
+        body: JSON.stringify({ path: pathname, ref }),
         keepalive: true,
       }).catch(() => {
         /* 집계 실패는 사용자에게 아무 의미가 없다 — 조용히 넘어간다 */

@@ -6,9 +6,9 @@ HERE = pathlib.Path(__file__).parent
 ICONS = HERE / "icons" / "node_modules" / "simple-icons" / "icons"
 def icon_path(name):
     return re.search(r'd="([^"]+)"', (ICONS / f"{name}.svg").read_text(encoding="utf-8")).group(1)
-BRAND = {"nginx": "#009639", "fastapi": "#009688", "ollama": "#111111", "postgresql": "#4169E1", "naver": "#03C75A"}
+BRAND = {"nginx": "#009639", "fastapi": "#009688", "postgresql": "#4169E1", "naver": "#03C75A"}
 
-W, H = 1800, 1000
+W, H = 1800, 1330
 out = []
 def add(s): out.append(s)
 TYPE_SCALE = 1.18
@@ -37,13 +37,13 @@ text(W - 40, 44, "POST /api/v1/courses/recommend · backend/app/services/course_
 # ---------- 레인 ----------
 LANES = [
     ("user", 175, "여행자 브라우저", "Next.js 화면"),
-    ("nginx", 430, "nginx", "LLM 경로 타임아웃"),
+    ("nginx", 430, "nginx", "코스 경로 타임아웃"),
     ("fastapi", 700, "backend", "FastAPI"),
     ("tmap", 980, "SK Tmap", "경로 API"),
-    ("ollama", 1260, "ollama", "Qwen 로컬 LLM"),
-    ("postgresql", 1560, "postgres", "AI 코스 저장"),
+    ("gemini", 1260, "Gemini API", "코스 선택 · 설명"),
+    ("postgresql", 1560, "postgres", "저장한 코스"),
 ]
-TOP, BOTTOM = 118, 880
+TOP, BOTTOM = 118, 1212
 X = {k: x for k, x, *_ in LANES}
 for key, x, title, sub in LANES:
     rect(x - 110, TOP, 220, 74, 14, "#F6F8F7", "#1F2328", 2)
@@ -53,6 +53,8 @@ for key, x, title, sub in LANES:
         icon("naver", ix, TOP + 42, 12)
     elif key == "tmap":
         add(f'<g transform="translate({ix},{TOP+40})"><path d="M0,-16 C-9,-16 -15,-10 -15,-2 C-15,7 0,19 0,19 C0,19 15,7 15,-2 C15,-10 9,-16 0,-16 Z" fill="#E8371E"/><circle cx="0" cy="-3" r="5" fill="#FFFFFF"/></g>')
+    elif key == "gemini":
+        add(f'<g transform="translate({ix},{TOP+37})"><path d="M0,-18 C2,-8 8,-2 18,0 C8,2 2,8 0,18 C-2,8 -8,2 -18,0 C-8,-2 -2,-8 0,-18 Z" fill="#4285F4"/></g>')
     else:
         icon(key, ix, TOP + 37, 34)
     text(x - 44, TOP + 33, title, 15, 700, "#1F2328", "start")
@@ -90,44 +92,56 @@ def selfmsg(n, lane, y, label, kind="int", sub=None):
     text(x + 72, y + 10, label, 13, 600, c, "start")
     if sub: text(x + 72, y + 30, sub, 11.5, 400, "#57606A", "start")
 
-y = 228
-msg(1, "user", "nginx", y, "POST /api/v1/courses/recommend", "req", "지역 · 취향 프로필 · (선택) 직접 고른 스팟", "mono")
+y = 236
+msg(1, "user", "nginx", y, "코스 추천 요청", "req", "지역 · 취향 프로필 · 요청 한 줄(선택)")
 y += 56
-msg(2, "nginx", "fastapi", y, "프록시", "req", "이 경로만 긴 타임아웃 · 레이트리밋 통과")
-y += 50
-selfmsg(3, "fastapi", y, "캐시된 스팟 풀에서 후보 선정 · 점수화", "int", "취향 · 혼잡도 · 거리 — LLM 안 씀")
+msg(2, "nginx", "fastapi", y, "프록시", "req", "로그인 필수 · IP당 분당 10회")
+y += 44
+selfmsg(3, "fastapi", y, "지역 스팟을 점수화해 후보 정렬", "int", "취향 · 혼잡도 · 숨은 명소 — LLM 안 씀")
+
+def alt_split(y):
+    add(f'<line x1="{X["fastapi"]-30}" y1="{y}" x2="{X["gemini"]+140}" y2="{y}" stroke="#C98217" stroke-width="1.5" stroke-dasharray="4 4"/>')
+
+# alt 밴드 1: 장소 고르기 (course_picker)
+by1 = y + 72
+band(by1, by1 + 190, X["fastapi"] - 40, X["gemini"] + 150, "#C98217", "#FFF8EA", "alt", "장소 고르기 — 요청 한 줄이 있을 때")
+msg(4, "fastapi", "gemini", by1 + 48, "요청 문장 + 상위 후보 최대 30곳", "warn", "같은 요청 · 같은 후보면 24h 캐시 재사용")
+msg(5, "gemini", "fastapi", by1 + 104, "방문 순서 · 고른 이유", "warn", "후보에 없는 장소는 버린다")
+alt_split(by1 + 134)
+selfmsg(6, "fastapi", by1 + 150, "요청 없음 · 실패 · 일일 상한 → 규칙으로 고르기", "warn", "시간대별 카테고리 + 가까운 곳 순")
+y = by1 + 190
 
 # par 밴드: Tmap 동시 호출
-py1 = y + 56
-band(py1, py1 + 128, X["fastapi"] - 40, X["tmap"] + 150, "#1E8E5A", "#F1FAF5", "par", "구간마다 동시에 — asyncio.gather")
-msg(4, "fastapi", "tmap", py1 + 36, "도보 경로", "ext")
-msg(5, "fastapi", "tmap", py1 + 66, "자동차 경로", "ext")
-msg(6, "tmap", "fastapi", py1 + 100, "이동시간 · 거리", "ext", "실패한 구간은 \"이동 정보 없음\" — 값을 지어내지 않는다")
-y = py1 + 128
+py1 = y + 38
+band(py1, py1 + 158, X["fastapi"] - 40, X["tmap"] + 150, "#1E8E5A", "#F1FAF5", "par", "구간마다 동시에")
+msg(7, "fastapi", "tmap", py1 + 46, "도보 경로", "ext")
+msg(8, "fastapi", "tmap", py1 + 84, "자동차 경로", "ext")
+msg(9, "tmap", "fastapi", py1 + 122, "이동시간 · 거리", "ext", "실패한 구간은 값을 지어내지 않는다")
+y = py1 + 158
 
-# alt 밴드: 요약
-ay1 = y + 40
-band(ay1, ay1 + 150, X["fastapi"] - 40, X["ollama"] + 150, "#C98217", "#FFF8EA", "alt", "코스 요약 — 동시 1건(세마포어) · 타임아웃")
-msg(7, "fastapi", "ollama", ay1 + 36, "코스 요약 요청", "warn", "스팟 순서 조합이 같으면 24h 캐시 재사용")
-msg(8, "ollama", "fastapi", ay1 + 80, "JSON 요약", "warn")
-add(f'<line x1="{X["fastapi"]-30}" y1="{ay1+98}" x2="{X["ollama"]+140}" y2="{ay1+98}" stroke="#C98217" stroke-width="1.5" stroke-dasharray="4 4"/>')
-selfmsg(9, "fastapi", ay1 + 112, "타임아웃 · 형식 오류 → 요약 없이 진행", "warn", "ai_summary: null — 화면은 그대로 뜬다")
-y = ay1 + 150
-
-# opt 밴드: 저장
-oy1 = y + 36
-band(oy1, oy1 + 66, X["fastapi"] - 40, X["postgresql"] + 150, "#1D63ED", "#EEF4FF", "opt", "로그인 상태면")
-msg(10, "fastapi", "postgresql", oy1 + 38, "AI 코스 저장", "int", "마이페이지 · /saved에서 다시 본다")
-y = oy1 + 66
+# alt 밴드 2: 제목·요약 (course_summary_service)
+ay1 = y + 38
+band(ay1, ay1 + 176, X["fastapi"] - 40, X["gemini"] + 150, "#C98217", "#FFF8EA", "alt", "코스 제목 · 설명 쓰기")
+msg(10, "fastapi", "gemini", ay1 + 46, "확정된 순서 · 이동시간", "warn", "스팟 순서 조합이 같으면 24h 캐시 재사용")
+msg(11, "gemini", "fastapi", ay1 + 98, "제목 · 2~3문장 설명", "warn")
+alt_split(ay1 + 118)
+selfmsg(12, "fastapi", ay1 + 134, "실패 · 일일 상한 → 제목 · 설명 없이 진행", "warn", "코스는 그대로 나온다")
+y = ay1 + 176
 
 # 응답
-y += 44
-msg(11, "fastapi", "user", y, "스팟 순서 · 구간 이동 · 지도 좌표 · 요약", "resp", "CourseTimelinePanel + CourseMap(NAVER 지도)로 렌더")
+y += 42
+msg(13, "fastapi", "user", y, "스팟 순서 · 구간 이동 · 지도 좌표 · 설명", "resp", "타임라인 + NAVER 지도로 렌더")
+
+# opt 밴드: 저장은 별도 요청 (POST /courses/mine)
+oy1 = y + 46
+band(oy1, oy1 + 104, X["user"] - 60, X["postgresql"] + 150, "#1D63ED", "#EEF4FF", "opt", "저장 버튼을 누르면")
+msg(14, "user", "fastapi", oy1 + 44, "코스 저장 요청", "int")
+msg(15, "fastapi", "postgresql", oy1 + 80, "내 코스 저장", "int")
 
 # ---------- 각주 · 범례 ----------
-text(60, BOTTOM + 28, "LLM이 도는 경로는 이것과 온보딩 취향 분석, 개인화 여행 팁 셋뿐이고, 셋 다 실패해도 화면이 깨지지 않는 폴백이 있다.", 12.5, 400, "#57606A", "start")
-text(60, BOTTOM + 50, "nginx는 이 세 경로(/api/v1/courses/ · /onboarding/ · /tips/)에만 긴 타임아웃을 준다. LLM 경로 레이트리밋은 IP당 분당 6회.", 12.5, 400, "#57606A", "start")
-lx0, ly0 = 60, 986
+text(60, BOTTOM + 28, "Gemini는 코스에만 쓴다(장소 고르기 · 제목과 설명). 온보딩 취향 분석 · 여행 팁 · 관광지/축제 요약은 로컬 Ollama가 맡는다.", 12.5, 400, "#57606A", "start")
+text(60, BOTTOM + 50, "일일 상한은 계정당 · 전체 두 가지이고, 넘으면 Gemini 없이 규칙 기반으로 코스를 만든다. 어느 쪽이 실패해도 코스는 나온다.", 12.5, 400, "#57606A", "start")
+lx0, ly0 = 60, H - 14
 for i, (k, label) in enumerate([("req", "요청"), ("int", "내부"), ("ext", "외부 API"), ("warn", "LLM · 폴백"), ("resp", "응답")]):
     x = lx0 + i * 150
     add(f'<line x1="{x}" y1="{ly0-4}" x2="{x+28}" y2="{ly0-4}" stroke="{COLORS[k]}" stroke-width="3"/>')

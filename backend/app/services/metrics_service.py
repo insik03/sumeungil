@@ -66,3 +66,19 @@ async def fetch_operational_metrics(base_url: str) -> dict[str, float | None] | 
         logger.warning("Prometheus 지표 조회 실패", exc_info=True)
         return None
     return values
+
+
+async def endpoint_errors(base_url: str) -> dict[str, float] | None:
+    """Top five 5xx rates by route template. Never return raw URLs or query strings."""
+    if not base_url:
+        return None
+    query = ('topk(5, 100 * sum by(handler) (increase(http_requests_total{status="5xx",handler=~"/api/v1/.*"}[24h]))'
+             ' / sum by(handler) (increase(http_requests_total[24h])))')
+    try:
+        async with httpx.AsyncClient(timeout=_PROM_TIMEOUT_SEC) as client:
+            response = await client.get(f"{base_url}/api/v1/query", params={"query": query})
+            response.raise_for_status()
+            return {item["metric"]["handler"]: round(float(item["value"][1]), 2)
+                    for item in response.json()["data"]["result"] if 0 < float(item["value"][1]) <= 100}
+    except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError):
+        return None

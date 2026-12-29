@@ -1,3 +1,4 @@
+import { congestionValue } from "../../lib/congestionDisplay";
 import { SpotCard as SpotCardType } from "../../lib/api";
 import { matchTier } from "../../lib/matchTier";
 import { CATEGORY_META, SIGNAL_LABEL } from "./constants";
@@ -91,7 +92,7 @@ export default function RecommendSpotCard({ spot, tagLabelMap, rating, reviewCou
             <span className={`badge ${levelMeta.badgeClass} spot-card__congestion-badge`}>
               <span className="badge__icon" aria-hidden="true"></span>
               {levelMeta.label}
-              {spot.congestion?.index != null ? ` ${Math.round(spot.congestion.index)}%` : ""}
+              {spot.congestion?.index != null ? ` ${congestionValue(spot.congestion.index)}%` : ""}
             </span>
           )}
           <RatingBadge rating={rating} reviewCount={reviewCount} />

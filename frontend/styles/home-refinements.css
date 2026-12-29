@@ -31,6 +31,7 @@
 }
 .page--home .quick-menu__item {
   min-width: 0;
+  min-height: 44px;
   padding: 10px 4px;
 }
 .page--home .quick-menu__icon {
@@ -53,7 +54,9 @@
   height: auto;
   aspect-ratio: 4 / 3;
 }
-.page--home .hero-carousel__card:hover { transform: scale(1.025); }
+@media (hover: hover) and (pointer: fine) {
+  .page--home .hero-carousel__card:hover { transform: scale(1.025); }
+}
 .page--home .hero-carousel__controls { margin-top: 0; }
 .page--home .section__title {
   letter-spacing: -0.035em;

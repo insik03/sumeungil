@@ -1,5 +1,6 @@
 "use client";
 
+import { congestionValue } from "../../lib/congestionDisplay";
 import { NationwideCongestionItem } from "../../lib/api";
 import { LANDMARKS } from "./landmarks";
 import { LEVEL_TEXT } from "./shared";
@@ -51,7 +52,7 @@ export default function NationwideBoard({
         onClick={() => onSelect(it.sido_code)}
         aria-pressed={it.sido_code === selected}
         aria-label={`${it.short_name} ${
-          it.available ? `${LEVEL_TEXT[key]} ${Math.round(it.index ?? 0)}퍼센트` : "정보 없음"
+          it.available ? `${LEVEL_TEXT[key]} ${congestionValue(it.index ?? 0)}퍼센트` : "정보 없음"
         } — 이 지역 보기`}
       >
         {lm && (
@@ -67,7 +68,7 @@ export default function NationwideBoard({
         <span className={`badge ${BADGE[key]}`}>
           <span className="badge__icon"></span>
           {LEVEL_TEXT[key]}
-          {it.available ? ` ${Math.round(it.index ?? 0)}%` : ""}
+          {it.available ? ` ${congestionValue(it.index ?? 0)}%` : ""}
         </span>
         {lm && <span className="board-card__date">{lm.name}</span>}
       </button>

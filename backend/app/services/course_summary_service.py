@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import logging
 import time
@@ -124,9 +125,11 @@ async def build_course_ai_pack(
 
     title: str | None = None
     summary: str | None = None
+    budget = settings.course_summary_timeout_sec
     pack_started = time.monotonic()
     try:
-        title, summary = await summarizer.summarize_course_pack(course_text)
+        async with asyncio.timeout(budget):
+            title, summary = await summarizer.summarize_course_pack(course_text)
     except Exception as exc:  # noqa: BLE001 — 생성 실패가 코스 응답을 막지 않는다
         logger.info("코스 제목·요약 생략(요약기 오류): %s", exc)
         title, summary = None, None
@@ -141,10 +144,11 @@ async def build_course_ai_pack(
     # 쪽이 훨씬 그럴듯하므로, 그때는 폴백을 생략해 실패를 빨리 인정한다(ai_summary:null,
     # 코스 자체는 정상 응답 — 기존 정직 규칙 그대로). pack 이 빠르게 실패했을 때만
     # (형식 문제일 가능성이 높을 때만) 평문 폴백을 시도한다.
-    fallback_worth_trying = not summary and pack_elapsed < settings.course_summary_timeout_sec * 0.7
+    fallback_worth_trying = not summary and pack_elapsed < budget * 0.7
     if fallback_worth_trying:
         try:
-            summary = await summarizer.summarize_course(course_text)
+            async with asyncio.timeout(budget - pack_elapsed):
+                summary = await summarizer.summarize_course(course_text)
         except Exception as exc:  # noqa: BLE001
             logger.info("코스 ai_summary 생략(폴백 요약기 오류): %s", exc)
             summary = None

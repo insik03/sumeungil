@@ -30,6 +30,7 @@ from ..cache.base import Cache
 from ..db.postgres import Database
 from ..repositories import admin_repo, visit_repo
 from ..schemas.admin import (
+    AdminTrafficAnalyticsResponse,
     AdminTrafficResponse,
     AdminCourseItem,
     AdminCourseListResponse,
@@ -211,6 +212,7 @@ async def ai_status(cache: Cache, spot_repo: SpotRepository) -> AdminAiStatusRes
     from ..api import csp_report
     from ..services import course_service, spot_detail_service
 
+    calls, latency = gemini_client.call_stats()
     q = gemini_client.quota_status()
     day = course_service._kst_day()
     used = int(await cache.get("llm-cap:global:" + day) or 0)
@@ -222,7 +224,15 @@ async def ai_status(cache: Cache, spot_repo: SpotRepository) -> AdminAiStatusRes
 
     last_429 = q.get("last_429_ts")
     last_ok = q.get("last_success_ts")
+    report = await asyncio.to_thread(spot_detail_service._summary_repository().refresh_report)
     return AdminAiStatusResponse(
+        gemini_calls=calls, gemini_avg_ms=latency,
+        gemini_configured=bool(settings.gemini_api_key),
+        naver_configured=bool(settings.naver_client_id and settings.naver_client_secret and settings.naver_redirect_uri),
+        refresh_enabled=settings.summary_refresh_enabled,
+        refresh_status=report.get("status", "pending"),
+        refresh_at=report.get("at"),
+        refresh_counts=report.get("counts", {}),
         provider=settings.course_llm_provider,
         model=settings.gemini_model if settings.course_llm_provider == "gemini" else settings.ollama_model,
         quota_429_last_hour=int(q.get("quota_429_last_hour") or 0),
@@ -242,22 +252,49 @@ async def ai_status(cache: Cache, spot_repo: SpotRepository) -> AdminAiStatusRes
     )
 
 
+def _vm_usage() -> dict:
+    # Linux VM aggregate counters, read-only, no Docker socket or extra privileges.
+    import time
+    from pathlib import Path
+
+    def sample():
+        fields = Path("/proc/stat").read_text().splitlines()[0].split()[1:9]
+        values = [int(x) for x in fields]
+        return sum(values), values[3] + values[4]
+
+    try:
+        total, idle = sample()
+        mem = {line.split(":")[0]: int(line.split()[1])
+               for line in Path("/proc/meminfo").read_text().splitlines()
+               if line.startswith(("MemTotal:", "MemAvailable:"))}
+        time.sleep(0.25)
+        end, idle_end = sample()
+        return dict(cpu_pct=round(100 * (1 - (idle_end - idle) / (end - total)), 1),
+                    ram_pct=round(100 * (1 - mem["MemAvailable"] / mem["MemTotal"]), 1))
+    except (OSError, ValueError, IndexError, KeyError, ZeroDivisionError):
+        return {}
+
+
 async def server_status() -> AdminServerStatusResponse:
     """관리자 콘솔 "서버 상태" 탭(2026-08-23, 대표 지시 "그라파나랑 운영대시보드랑
     붙여야 한다"). DB 조회가 없다 — Prometheus만 본다. 쿼리 자체는 slack_report의
     아침 요약과 같은 공용 함수(metrics_service)를 쓴다.
     """
-    values = await fetch_operational_metrics(settings.prometheus_base_url)
+    from .metrics_service import endpoint_errors
+    values, usage, errors_by_path = await asyncio.gather(
+        fetch_operational_metrics(settings.prometheus_base_url),
+        asyncio.to_thread(_vm_usage), endpoint_errors(settings.prometheus_base_url),
+    )
     now = to_iso_kst(now_kst())
     if values is None:
         return AdminServerStatusResponse(
-            reachable=False, grafana_url=settings.grafana_url, generated_at=now
+            reachable=False, **usage, grafana_url=settings.grafana_url, generated_at=now
         )
 
     total = values.get("total")
     up = values.get("up")
     return AdminServerStatusResponse(
-        reachable=True,
+        reachable=True, **usage, api_errors=errors_by_path,
         backend_up=(up == 1.0) if up is not None else None,
         requests_24h=int(total) if total is not None else None,
         avg_response_ms=(values.get("avg_sec") or 0.0) * 1000 if total else None,
@@ -280,6 +317,36 @@ async def traffic(db: Database, *, days: int = 14) -> AdminTrafficResponse:
 
     data = await db.aread(_tx)
     return AdminTrafficResponse(**data, generated_at=to_iso_kst(now))
+
+
+async def traffic_analytics(
+    db: Database, *, start: str | None, end: str | None, internal_excluded: bool
+) -> AdminTrafficAnalyticsResponse:
+    """기간별 트래픽 분석(2026-12-30). 기간은 보관기간(90일) 안으로 잘라 맞춘다.
+
+    날짜 형식이 틀리면 400 — 조용히 기본값으로 바꾸면 운영자가 엉뚱한 기간을 보고도 모른다.
+    """
+    from datetime import date, timedelta
+
+    from ..util.visit_meta import geo_enabled
+    from .community_errors import CommunityError
+
+    now = now_kst()
+    today = now.date()
+    oldest = today - timedelta(days=visit_repo.RETENTION_DAYS - 1)
+    try:
+        end_d = max(min(date.fromisoformat(end), today), oldest) if end else today
+        start_d = date.fromisoformat(start) if start else end_d - timedelta(days=6)
+    except ValueError:
+        raise CommunityError(400, "INVALID_DATE", "날짜는 YYYY-MM-DD 형식이어야 합니다.") from None
+    start_d = min(max(start_d, oldest), end_d)
+
+    data = await db.aread(
+        lambda conn: visit_repo.analytics(conn, start=start_d.isoformat(), end=end_d.isoformat())
+    )
+    return AdminTrafficAnalyticsResponse(
+        **data, geo_enabled=geo_enabled(), internal_excluded=internal_excluded, generated_at=to_iso_kst(now)
+    )
 
 # --- 변경 (전부 감사 로그 동반) -----------------------------------------------------
 

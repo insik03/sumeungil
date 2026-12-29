@@ -36,9 +36,12 @@ from ..cache.base import Cache
 from ..deps import get_admin_auth, get_admin_login_limiter, get_cache, get_database, get_spot_repository
 from ..repositories.spot_repo import SpotRepository
 from ..middleware.rate_limit import extract_client_ip, rate_limited_response
+from ..middleware.visit_log import INTERNAL_COOKIE, INTERNAL_COOKIE_MAX_AGE, internal_token
 from ..repositories import admin_repo
 from ..schemas.admin import (
     AdminOperatorsResponse,
+    AdminInternalExcludeRequest,
+    AdminTrafficAnalyticsResponse,
     AdminTrafficResponse,
     AdminCourseListResponse,
     AdminInquiryItem,
@@ -436,6 +439,52 @@ async def admin_traffic(request: Request, days: int = 14, db: Database = Depends
         return await admin_service.traffic(db, days=max(1, min(days, 90)))
     except Exception as exc:  # noqa: BLE001
         return to_response(exc, context="admin/traffic")
+
+
+@router.get("/traffic/analytics", response_model=AdminTrafficAnalyticsResponse)
+async def admin_traffic_analytics(
+    request: Request,
+    start: str | None = Query(default=None, max_length=10),
+    end: str | None = Query(default=None, max_length=10),
+    db: Database = Depends(get_database),
+):
+    """기간별 트래픽 분석(2026-12-30) — 분류·국가·유입 경로·브라우저·세션·급증/반복 감지.
+
+    분류와 국가는 **추정**이다. 원본 IP·User-Agent·리퍼러 URL 은 저장하지 않으므로 여기에도 없다.
+    """
+    try:
+        _require_session(request)
+        token = internal_token()
+        cookie = request.cookies.get(INTERNAL_COOKIE, "")
+        return await admin_service.traffic_analytics(
+            db, start=start, end=end, internal_excluded=bool(token) and cookie == token
+        )
+    except Exception as exc:  # noqa: BLE001
+        return to_response(exc, context="admin/traffic/analytics")
+
+
+@router.post("/traffic/internal", response_model=AdminOkResponse)
+async def admin_traffic_internal(request: Request, req: AdminInternalExcludeRequest):
+    """이 브라우저를 방문 통계에서 제외/복귀시킨다(개발자·운영자 기기용, 2026-12-30).
+
+    쿠키 값은 서버 시크릿으로 만든 HMAC 이라 로그인한 운영자만 받을 수 있다. 관리자 세션(4시간)이
+    끝난 뒤에도 그 기기의 테스트 접속이 통계에 섞이지 않게 90일 유지한다.
+    """
+    try:
+        auth = _require_session(request)
+        token = internal_token()
+        if not token:
+            raise CommunityError(503, "UNAVAILABLE", "방문 집계 키가 설정되지 않았습니다.")
+        response = JSONResponse(status_code=200, content={"ok": True})
+        cookie = {"key": INTERNAL_COOKIE, "path": "/", "httponly": True, "secure": auth.cookie_secure,
+                  "samesite": "lax"}
+        if req.enabled:
+            response.set_cookie(value=token, max_age=INTERNAL_COOKIE_MAX_AGE, **cookie)
+        else:
+            response.delete_cookie(**cookie)
+        return response
+    except Exception as exc:  # noqa: BLE001
+        return to_response(exc, context="admin/traffic/internal")
 
 @router.get("/stats", response_model=AdminStatsResponse)
 async def admin_stats(request: Request, db: Database = Depends(get_database)):

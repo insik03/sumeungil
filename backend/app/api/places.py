@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 
 from fastapi import APIRouter, Depends, Query
@@ -29,6 +30,7 @@ from ..schemas.places import (
     SORT_MODES,
     SPOT_TYPES,
     FeaturedResponse,
+    FeaturedSpot,
     PlaceSearchResponse,
     RecommendRequest,
     SpotDetail,
@@ -102,6 +104,40 @@ async def recommend_places(
 # 부록 H — 홈 "지금 뜨는 여행지"(사진 포함) 발견형 화면. additive: 새 GET 만 추가.
 # 주의: 이 라우트는 반드시 GET /{content_id} 보다 먼저 선언한다. 뒤에 두면 "featured" 가
 # {content_id}(int) 경로에 잡혀 422 가 난다(선언 순서가 매칭 우선순위).
+# 홈의 9개 도별 대표 시군구. 지역별 순위와 사진 선택 기준은 그대로 유지한다.
+_HERO_REGIONS = ("41111", "43111", "44150", "46130", "47130", "48220", "50110", "51150", "52111")
+_hero_lock = asyncio.Lock()
+
+
+@router.get("/featured/provinces", response_model=list[FeaturedSpot])
+async def province_slides(
+    spot_repo: SpotRepository = Depends(get_spot_repository),
+    congestion_repo: CongestionRepository = Depends(get_congestion_repository),
+    cache: Cache = Depends(get_cache),
+):
+    async def representative(code):
+        try:
+            result = await featured_service.build_featured_response(
+                code, 10, spot_repo, congestion_repo, cache,
+            )
+            items = result.trending + result.hidden_picks
+            return next((item for item in items if item.image_url), items[0] if items else None)
+        except Exception:
+            logger.exception("대표 여행지 조회 실패 region=%s", code)
+            return None
+
+    async with _hero_lock:
+        key = "featured:province-slides:v1"
+        cached = await cache.get(key)
+        if cached:
+            return cached
+        results = await asyncio.gather(*(representative(code) for code in _HERO_REGIONS))
+        slides = [item.model_dump(mode="json") for item in results if item]
+        if slides:
+            await cache.set(key, slides, 300 if len(slides) == len(_HERO_REGIONS) else 30)
+        return slides
+
+
 @router.get("/featured", response_model=FeaturedResponse)
 async def get_featured(
     region_code: str | None = None,

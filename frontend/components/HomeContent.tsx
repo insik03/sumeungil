@@ -9,7 +9,6 @@ import Hero from "./Hero";
 import HeroGreeting from "./HeroGreeting";
 import ServiceQuickMenu from "./ServiceQuickMenu";
 import FeaturedSpots from "./FeaturedSpots";
-import CoursePromo from "./CoursePromo";
 import FestivalBanner from "./FestivalBanner";
 
 /**
@@ -155,7 +154,6 @@ export default function HomeContent() {
           <FeaturedSpots regionCode={regionCode} diverse={!selectedRegion} />
           {/* 부록 U.3(2026-08-01, 대표 지시) — 예상 혼잡 전광판은 congestion 화면으로 옮겼다.
               그 화면이 전국 지도 아래에 같은 전광판을 두므로, 홈에 남겨두면 두 번 나온다. */}
-          <CoursePromo regionCode={regionCode} />
           <FestivalBanner regionCode={regionCode} />
         </>
       )}

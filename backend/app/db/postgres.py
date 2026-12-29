@@ -44,7 +44,7 @@ logger = logging.getLogger("sumeungil.db.postgres")
 
 T = TypeVar("T")
 
-SCHEMA_VERSION = 13
+SCHEMA_VERSION = 15
 
 # --- 스키마 (기동 시 CREATE TABLE IF NOT EXISTS 로 멱등 적용) ----------------------
 #
@@ -416,6 +416,35 @@ _SCHEMA_STATEMENTS: tuple[str, ...] = (
     )
     """,
     "CREATE INDEX IF NOT EXISTS privacy_access_events_at ON privacy_access_events(occurred_at)",
+    """
+    ALTER TABLE visit_daily
+        ADD COLUMN IF NOT EXISTS page_hits INTEGER NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS api_hits INTEGER NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS review_hits INTEGER NOT NULL DEFAULT 0
+    """,
+    # schema_version 15 (2026-12-30) — 트래픽 분석용 방문 세션. 행 수는 요청 수가 아니라
+    # **세션 수**에 비례한다(같은 날·같은 ip_hash·같은 브라우저의 30분 이내 요청은 한 행).
+    # 원본 IP·원본 User-Agent·리퍼러 URL 은 없다 — 판별된 라벨만 담는다(util/visit_meta.py).
+    # 보관은 visit_daily 와 같은 90일(visit_repo.prune).
+    """
+    CREATE TABLE IF NOT EXISTS visit_session (
+        id         BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+        day        TEXT    NOT NULL,
+        ip_hash    TEXT    NOT NULL,
+        ua_kind    TEXT    NOT NULL,
+        browser    TEXT    NOT NULL DEFAULT '',
+        device     TEXT    NOT NULL DEFAULT '',
+        country    TEXT    NOT NULL DEFAULT '',
+        ref_type   TEXT    NOT NULL DEFAULT '',
+        ref_host   TEXT    NOT NULL DEFAULT '',
+        started_at TEXT    NOT NULL,
+        last_seen  TEXT    NOT NULL,
+        page_views INTEGER NOT NULL DEFAULT 0,
+        hits       INTEGER NOT NULL DEFAULT 0
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS ix_visit_session_day ON visit_session (day)",
+    "CREATE INDEX IF NOT EXISTS ix_visit_session_lookup ON visit_session (day, ip_hash, last_seen)",
 
 )
 

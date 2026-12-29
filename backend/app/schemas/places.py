@@ -94,7 +94,8 @@ class VisitTip(BaseModel):
 
     best_day: ForecastDay
     worst_day: ForecastDay
-    days: int = 14  # 판단에 쓴 조회 윈도우(일)
+    days: int = 17  # 실제 비교한 날짜 수
+    daily: list[ForecastDay] = Field(default_factory=list)
 
 
 class LiveWeather(BaseModel):

@@ -9,3 +9,6 @@ prom.htpasswd
 
 .backend.env
 .env.before-runtime-role
+
+# 트래픽 분석 국가 판별 DB(2026-12-30) — 서버에서 직접 받는다. 용량·라이선스 때문에 커밋하지 않는다.
+geoip/

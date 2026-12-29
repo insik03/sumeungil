@@ -27,7 +27,7 @@ from ..config import settings
 from ..db.postgres import Database
 from ..deps import get_database
 from ..middleware.rate_limit import extract_client_ip
-from ..middleware.visit_log import fold_path, visit_ip_hash
+from ..middleware.visit_log import fold_path, visit_ip_hash, visit_labels
 from ..repositories import visit_repo
 from ..util.time import now_kst
 
@@ -41,6 +41,10 @@ _PATH_RE = re.compile(r"^/[A-Za-z0-9/_\-.:%]{0,120}$")
 
 class VisitBeacon(BaseModel):
     path: str = Field(default="/", max_length=200)
+    # 유입 경로(2026-12-30) — 리퍼러의 **호스트명만**. 브라우저가 경로·쿼리를 떼고 보낸다.
+    # 서버가 형식을 다시 검증하고(util/visit_meta.ref_source) 틀리면 "미확인"으로 버린다.
+    # 길이 상한을 넉넉히 둔다 — 여기서 422 로 튕기면 페이지 조회까지 같이 사라진다.
+    ref: str | None = Field(default=None, max_length=255)
 
 
 @router.post("/visit", status_code=204)
@@ -76,6 +80,7 @@ async def record_visit(
             # 2026-08-18 보안 감사 A-3: 가명화 키가 없으면 미들웨어와 **똑같이** 집계를
             # 건너뛴다(fail-closed). 여기만 기록하면 비콘 경로로 원본 추적이 새어 나간다.
             return None
+        labels = visit_labels(request, ip, path=raw, is_page=True, ref_host=body.ref)
         await db.awrite(
             lambda conn: visit_repo.record(
                 conn,
@@ -84,6 +89,8 @@ async def record_visit(
                 ip_hash=ip_hash,
                 path=fold_path(raw),
                 now_iso=now.isoformat(timespec="seconds"),
+                is_page=True,
+                **labels,
             )
         )
     except Exception as exc:  # noqa: BLE001

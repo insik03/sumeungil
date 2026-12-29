@@ -46,7 +46,7 @@ MAX_DAYS_AHEAD = 180
 # 줄여도 코드 수정 없이 따라간다). 아래 값은 안내 문구에만 쓰는 참고치다.
 CONGESTION_COVER_HINT_DAYS = 30
 
-OUTLOOK_CACHE_TTL_SEC = 6 * 60 * 60  # (region_code, date) 6시간
+OUTLOOK_CACHE_TTL_SEC = 30 * 60  # 혼잡도 원천은 별도로 6시간 캐시
 
 NOTICE_WEATHER_OUT_OF_RANGE = f"{FORECAST_MAX_DAYS_AHEAD}일 뒤까지만 날씨를 알려드릴 수 있어요."
 NOTICE_WEATHER_NO_COURSE = "이 지역은 아직 날씨 예보 지점이 연결되지 않았어요."
@@ -108,7 +108,7 @@ async def _weather_for(region_code: str, target: date, ahead: int) -> OutlookWea
     # 원천은 HOUR(리드타임) 주변 시간 윈도우를 돌려준다 → 목표일에 맞춘 리드타임으로 먼저
     # 시도하고, 비면 상한(72h) 윈도우로 한 번 더 본다(실측: d=3 은 48/72 둘 다에서 잡힌다).
     primary = min(72, max(6, ahead * 24))
-    hours = [primary] if primary == 72 else [primary, 72]
+    hours = [primary] if ahead == 0 or primary == 72 else [primary, 72]
 
     failed = False
     # 후보를 다 돌면 (후보 × 리드타임 × 타임아웃)으로 응답이 길어진다 → 2곳까지만 시도한다.
@@ -135,7 +135,10 @@ async def _weather_for(region_code: str, target: date, ahead: int) -> OutlookWea
     return OutlookWeather(
         available=False,
         basis="none",
-        notice=NOTICE_WEATHER_UPSTREAM if failed else NOTICE_WEATHER_OUT_OF_RANGE,
+        notice=NOTICE_WEATHER_UPSTREAM if failed else (
+            "오늘 남은 시간의 예보가 없어요. 내일 날짜로 확인해 보세요."
+            if ahead == 0 else "선택한 날짜의 날씨 예보가 아직 없어요."
+        ),
     )
 
 
@@ -183,7 +186,7 @@ async def _congestion_for(
 
     rates = [p.rate for s in result.spots for p in s.points if p.date == date_iso]
     if rates:
-        index = round(sum(rates) / len(rates))
+        index = round(sum(rates) / len(rates), 2)
         level = classify_level(float(index))
         return OutlookCongestion(
             available=True,
@@ -198,7 +201,7 @@ async def _congestion_for(
     last_year = await _last_year_congestion(region_code, target)
     if last_year is not None:
         rate, _basis_note = last_year
-        index = round(rate)
+        index = round(rate, 2)
         level = classify_level(float(index))
         return OutlookCongestion(
             available=True,
@@ -217,13 +220,13 @@ def _level_word(level: str) -> str:
     return {"low": "한산한", "mid": "보통인", "high": "붐비는"}.get(level, "알 수 없는")
 
 
-def _congestion_summary(level: str, index: int, spot_count: int) -> str:
+def _congestion_summary(level: str, index: float, spot_count: int) -> str:
     head = {
         "low": "이 날은 비교적 한산할 것으로 예측돼요",
         "mid": "이 날은 보통 수준으로 예측돼요",
         "high": "이 날은 붐빌 것으로 예측돼요",
     }.get(level, "이 날 혼잡도는 판단하기 어려워요")
-    return f"{head}(관광지 {spot_count}곳 평균 예측 집중률 {index})."
+    return f"{head}(관광지 {spot_count}곳 평균 예측 집중률 {index:g}%)."
 
 
 # ---------- 조립 ----------
@@ -238,7 +241,7 @@ async def build_outlook(
     target = parse_date(date_str)          # InvalidDate / DateOutOfRange
     ahead = (target - now_kst().date()).days
 
-    key = f"outlook:{region_code}:{target.isoformat()}"
+    key = f"outlook:{region_code}:{target.isoformat()}:{ahead}"
     cached: OutlookResponse | None = await cache.get(key)
     if cached is not None:
         return cached
@@ -275,5 +278,6 @@ async def build_outlook(
     )
     # 둘 다 원천 실패면 캐시하지 않는다(6시간 동안 빈 응답이 고정되는 것을 막는다).
     if weather.available or congestion.available:
-        await cache.set(key, response, OUTLOOK_CACHE_TTL_SEC)
+        partial = not congestion.available or (ahead <= FORECAST_MAX_DAYS_AHEAD and not weather.available)
+        await cache.set(key, response, 120 if partial else OUTLOOK_CACHE_TTL_SEC)
     return response

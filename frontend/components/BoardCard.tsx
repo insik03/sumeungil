@@ -1,3 +1,4 @@
+import { congestionValue } from "../lib/congestionDisplay";
 import type { CongestionItem, CongestionLevel } from "../lib/api";
 
 /**
@@ -16,7 +17,7 @@ const LEVEL_META: Record<
 
 function formatRate(rate: number | null): string | null {
   if (rate === null || rate === undefined) return null;
-  return `${Math.round(rate)}%`;
+  return `${congestionValue(rate)}%`;
 }
 
 export default function BoardCard({ item }: { item: CongestionItem }) {

@@ -26,6 +26,7 @@ os.environ["DATABASE_URL"] = _ISOLATED_DSN
 os.environ.setdefault("PUBLIC_DATA_API_KEY", "verify-only")
 
 from app.db.postgres import Database  # noqa: E402
+from app.repositories import visit_repo  # noqa: E402
 
 FAIL: list[str] = []
 
@@ -59,6 +60,10 @@ try:
             "INSERT INTO reviews (target_type,target_id,device_id,nickname,rating,created_at,updated_at)"
             " VALUES ('spot','1','dev-1','옛후기',5,'2026-01-01','2026-01-01')"
         )
+        c.execute("ALTER TABLE visit_daily DROP COLUMN page_hits, DROP COLUMN api_hits, DROP COLUMN review_hits")
+        c.execute("DELETE FROM schema_version WHERE version >= 14")
+        c.execute("""INSERT INTO visit_daily (day, ip_hash, hits, first_seen, last_seen)
+                     VALUES ('2026-12-01', 'legacy-client', 9, '2026-12-01T10:00:00', '2026-12-01T10:01:00')""")
 
     upgraded = Database(_ISOLATED_DSN)
     check("옛 reviews(user_id 없음)가 있는 DB 에 스키마 적용", upgraded.ensure_ready())
@@ -69,6 +74,26 @@ try:
         idx = {r[0] for r in c.execute("SELECT indexname FROM pg_indexes WHERE tablename='reviews' AND schemaname=current_schema()")}
         check("계정 기준 유일 인덱스 생성", "ux_reviews_user_target" in idx)
         check("기기 기준 옛 인덱스 제거", "ux_reviews_device_target" not in idx)
+
+    def record_and_check(conn):
+        for day, ip_hash, path, is_page in (
+            ("2026-12-02", "review-client", "/review", True),
+            ("2026-12-03", "review-client", "/review", True),
+            ("2026-12-03", "review-client", "/recommend", True),
+            ("2026-12-03", "review-client", "/api/v1/courses/recommend", False),
+            ("2026-12-03", "api-client", "/api/v1/places/featured", False),
+        ):
+            visit_repo.record(conn, day=day, hour=10, ip_hash=ip_hash, path=path,
+                              now_iso=f"{day}T10:00:00", is_page=is_page)
+        return visit_repo.summary(conn, today="2026-12-03", days=14)
+
+    traffic = upgraded.write(record_and_check)
+    check("페이지 방문자와 API 호출을 분리",
+          (traffic["today_page_visitors"], traffic["today_page_views"], traffic["today_api_hits"]) == (1, 2, 2))
+    check("재심사 링크 방문자는 기간 내 중복 제거",
+          (traffic["review_visitors"], traffic["review_page_views"]) == (1, 2))
+    check("기존 통합 집계는 보존하고 신규 분류값은 0으로 유지",
+          traffic["daily"][-1]["hits"] == 9 and traffic["daily"][-1]["page_views"] == 0)
     upgraded.close()
     again = Database(_ISOLATED_DSN)
     check("한 번 더 적용해도 멱등", again.ensure_ready())

@@ -1,6 +1,7 @@
 "use client";
 
-import { FormEvent, useId, useMemo, useState } from "react";
+import { congestionValue } from "../lib/congestionDisplay";
+import { FormEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   ApiError,
   CongestionLevel,
@@ -83,17 +84,31 @@ export default function DeparturePlanner({ headingLevel = "h2" }: DeparturePlann
 
   const selectedBlock = REGION_BLOCKS.find((b) => b.key === blockKey) ?? REGION_BLOCKS[0];
 
+  const pending = useRef<AbortController | null>(null);
+  useEffect(() => () => pending.current?.abort(), []);
+  const resetResult = () => {
+    pending.current?.abort();
+    setStatus("idle");
+    setData(null);
+    setError(null);
+  };
+
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (!date) return;
     setStatus("loading");
     setError(null);
-    fetchPlanOutlook(selectedBlock.regionCode, date)
+    pending.current?.abort();
+    const controller = new AbortController();
+    pending.current = controller;
+    fetchPlanOutlook(selectedBlock.regionCode, date, controller.signal)
       .then((res) => {
+        if (controller.signal.aborted) return;
         setData(res);
         setStatus("success");
       })
       .catch((err: unknown) => {
+        if (controller.signal.aborted) return;
         setError(
           err instanceof ApiError
             ? err
@@ -132,7 +147,7 @@ export default function DeparturePlanner({ headingLevel = "h2" }: DeparturePlann
                 type="button"
                 className={`onboard-chip${b.key === blockKey ? " onboard-chip--on" : ""}`}
                 aria-pressed={b.key === blockKey}
-                onClick={() => setBlockKey(b.key)}
+                onClick={() => { if (b.key !== blockKey) { resetResult(); setBlockKey(b.key); } }}
               >
                 {b.label}
               </button>
@@ -151,7 +166,7 @@ export default function DeparturePlanner({ headingLevel = "h2" }: DeparturePlann
             value={date}
             min={minDate}
             max={maxDate}
-            onChange={(e) => setDate(e.target.value)}
+            onChange={(e) => { resetResult(); setDate(e.target.value); }}
           />
         </div>
 
@@ -173,7 +188,8 @@ export default function DeparturePlanner({ headingLevel = "h2" }: DeparturePlann
       )}
 
       {status === "success" && data && (
-        <div className="plan-result">
+        <div className="plan-result" aria-live="polite">
+          <p className="plan-result__basis">{data.date} · {data.region.region_name ?? selectedBlock.label} 기준</p>
           {/* 혼잡도 카드 — 항상 주인공(먼저·더 넓게). 180일 전 구간까지 계속 채워지는 값이라
               날씨가 없는 먼 날짜에도 화면이 비어 보이지 않게 한다. */}
           <article className="plan-card plan-card--congestion">
@@ -192,7 +208,7 @@ export default function DeparturePlanner({ headingLevel = "h2" }: DeparturePlann
                   {congestionLevelMeta.label}
                   {/* 대표 지시(2026-07-31) — 라벨 옆에 수치(집중률 %)도 함께. 다른 화면
                       (홈 카드·추천·비교·전광판)과 같은 표기 규칙을 쓴다. */}
-                  {data.congestion.index != null ? ` ${Math.round(data.congestion.index)}%` : ""}
+                  {data.congestion.index != null ? ` ${congestionValue(data.congestion.index)}%` : ""}
                 </span>
                 {data.congestion.summary && (
                   <p className="plan-card__summary">{data.congestion.summary}</p>

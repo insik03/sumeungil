@@ -1,6 +1,8 @@
 "use client";
 
+import { congestionValue } from "../lib/congestionDisplay";
 import { useEffect, useState } from "react";
+import CoursePromo from "./CoursePromo";
 import Link from "next/link";
 import {
   FeaturedResponse,
@@ -116,7 +118,7 @@ export function FeaturedSpotCard({ spot, rating, reviewCount }: FeaturedSpotCard
                     index 로 재판정하지 않는다(§4.1 규약) — 표시만 추가한다.
                     recommend/SpotCard·CompareCard·BoardCard 와 동일한 표기 규칙. */}
                 예상 혼잡도 {levelMeta.label}
-                {spot.congestion?.index != null ? ` ${Math.round(spot.congestion.index)}%` : ""}
+                {spot.congestion?.index != null ? ` ${congestionValue(spot.congestion.index)}%` : ""}
               </span>
             ) : (
               <span
@@ -221,13 +223,17 @@ export default function FeaturedSpots({ regionCode, diverse }: FeaturedSpotsProp
   useEffect(() => {
     const controller = new AbortController();
     setStatus("loading");
+    setSummaries({});
     fetchFeatured(regionCode ?? undefined, undefined, controller.signal, diverse)
       .then((res) => {
+        if (controller.signal.aborted) return;
         setData(res);
         setStatus("success");
         const ids = [...res.trending, ...res.hidden_picks].map((s) => s.id);
         fetchReviewsSummaryBulk("spot", ids, controller.signal)
-          .then((s) => setSummaries(s))
+          .then((s) => {
+            if (!controller.signal.aborted) setSummaries(s);
+          })
           .catch(() => {
             // 실패해도 조용히 무시 — RatingBadge가 "후기 없음" 상태를 보여준다(화면 깨짐 금지).
           });
@@ -240,35 +246,38 @@ export default function FeaturedSpots({ regionCode, diverse }: FeaturedSpotsProp
     return () => controller.abort();
   }, [regionCode, diverse, retryCount]);
 
-  if (status === "error") return (
-    <section className="section featured-section featured-section--error" aria-label="여행지 추천 안내">
-      <div role="status">
-        <h2 className="section__title">여행지를 불러오지 못했어요</h2>
-        <p>잠시 후 다시 시도해주세요. 지역별 여행에서도 여행지를 둘러볼 수 있어요.</p>
-      </div>
-      <div className="featured-section__actions">
-        <button className="btn btn--mint" type="button" onClick={() => setRetryCount((count) => count + 1)}>다시 불러오기</button>
-        <Link href="/regions">지역별 여행 보기 →</Link>
-      </div>
-    </section>
-  );
-
   return (
     <>
-      <FeaturedSection
-        eyebrowClass="eyebrow-pill--mint"
-        eyebrowLabel="숨은길 PICK"
-        title="AI가 예상 혼잡도로 찾은, 오늘의 숨은 명소"
-        items={status === "loading" ? null : data?.hidden_picks ?? []}
-        summaries={summaries}
-      />
-      <FeaturedSection
-        eyebrowClass="eyebrow-pill--coral"
-        eyebrowLabel="지금 뜨는 여행지"
-        title="사람들이 몰리는 곳도 확인해보세요"
-        items={status === "loading" ? null : data?.trending ?? []}
-        summaries={summaries}
-      />
+      {status === "error" ? (
+        <section className="section featured-section featured-section--error" aria-label="여행지 추천 안내">
+          <div role="status">
+            <h2 className="section__title">여행지를 불러오지 못했어요</h2>
+            <p>잠시 후 다시 시도해주세요. 지역별 여행에서도 여행지를 둘러볼 수 있어요.</p>
+          </div>
+          <div className="featured-section__actions">
+            <button className="btn btn--mint" type="button" onClick={() => setRetryCount((count) => count + 1)}>다시 불러오기</button>
+            <Link href="/regions">지역별 여행 보기 →</Link>
+          </div>
+        </section>
+      ) : (
+        <>
+          <FeaturedSection
+            eyebrowClass="eyebrow-pill--mint"
+            eyebrowLabel="숨은길 PICK"
+            title="AI가 예상 혼잡도로 찾은, 오늘의 숨은 명소"
+            items={status === "loading" ? null : data?.hidden_picks ?? []}
+            summaries={summaries}
+          />
+          <FeaturedSection
+            eyebrowClass="eyebrow-pill--coral"
+            eyebrowLabel="지금 뜨는 여행지"
+            title="사람들이 몰리는 곳도 확인해보세요"
+            items={status === "loading" ? null : data?.trending ?? []}
+            summaries={summaries}
+          />
+        </>
+      )}
+      <CoursePromo regionCode={regionCode} featured={status === "success" ? data : null} />
     </>
   );
 }

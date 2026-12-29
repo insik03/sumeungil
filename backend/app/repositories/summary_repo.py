@@ -77,7 +77,37 @@ class SummaryRepository:
         return fallback_summary(raw if raw is not None else record.get("source")), None
 
     def write(self, kind: str, content_id: int, record: dict) -> None:
-        path = self._path(kind, content_id)
+        self._write_json(self._path(kind, content_id), record)
+
+    def refresh_report(self) -> dict:
+        try:
+            value = json.loads((self.directory / "refresh-report.json").read_text(encoding="utf-8"))
+            return value if isinstance(value, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def save_report(self, status: str, at: str, counts: dict[str, int]) -> None:
+        self._write_json(self.directory / "refresh-report.json",
+                         {"status": status, "at": at, "counts": counts})
+
+    def refresh_positions(self) -> dict[str, int]:
+        try:
+            data = json.loads((self.directory / "refresh-positions.json").read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return {}
+        except ValueError:
+            logger.warning("summary refresh positions invalid; starting a new pass")
+            return {}
+        if not isinstance(data, dict):
+            return {}
+        return {kind: value for kind, value in data.items()
+                if kind in {"spot", "spot_changed", "festival"} and type(value) is int and value > 0}
+
+    def write_refresh_positions(self, positions: dict[str, int]) -> None:
+        self._write_json(self.directory / "refresh-positions.json", positions)
+
+    @staticmethod
+    def _write_json(path: Path, record: dict) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         fd, tmp = tempfile.mkstemp(prefix=path.stem + ".", suffix=".tmp", dir=path.parent)
         try:

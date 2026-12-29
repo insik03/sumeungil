@@ -165,5 +165,5 @@ def get_summarizer() -> Summarizer:
 
 
 @lru_cache(maxsize=1)
-def get_course_summarizer() -> Summarizer:
-    return create_course_summarizer_from_settings(settings)
+def get_course_summarizer() -> Summarizer | None:
+    return create_course_summarizer_from_settings(settings) if settings.gemini_api_key else None

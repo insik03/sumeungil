@@ -172,7 +172,7 @@ export interface ForecastResponse {
 /**
  * §M — GET /api/v1/congestion/forecast?region_code=&spot_name=&days=. region_code는 필수(법정동
  * 시군구 코드). spot_name을 주면 그 스팟 하나만(대부분 spots.length<=1) 돌아온다 — 스팟 상세 카드가
- * 이 조합으로 호출한다(§31 방문 타이밍 카드). days 미지정 시 서버 기본값(14) 적용.
+ * 이 조합으로 호출한다(§31 방문 타이밍 카드). days 미지정 시 서버 기본값(17) 적용.
  * 실패해도 ApiError를 던진다 — 호출부(VisitTipCard)가 "차트만 생략"으로 조용히 처리한다(카드 유지).
  */
 export async function fetchForecast(
@@ -715,7 +715,8 @@ export interface MediaImage {
 export interface VisitTip {
   best_day: ForecastDay;
   worst_day: ForecastDay;
-  /** 판단에 쓴 조회 윈도우(일). 각주("N일 예측 기준")에 그대로 쓴다. */
+  daily?: ForecastDay[];
+  /** 실제 비교한 날짜 수 */
   days: number;
 }
 
@@ -1091,6 +1092,12 @@ export interface FeaturedResponse {
  * RegionsContent.tsx가 "전체" 선택 시에만 areaCd를, 특정 시군구 선택 시엔 regionCode만 넘긴다.
  * 기존 5-인자 이하 호출부는 undefined로 전달돼 기존 동작 100% 유지.
  */
+export async function fetchProvinceSlides(signal: AbortSignal): Promise<FeaturedSpot[]> {
+  const res = await fetch(`${API_BASE}/api/v1/places/featured/provinces`, { signal });
+  if (!res.ok) throw new Error("대표 여행지를 불러오지 못했어요.");
+  return res.json();
+}
+
 export async function fetchFeatured(
   regionCode?: string,
   limit?: number,

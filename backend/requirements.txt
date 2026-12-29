@@ -20,3 +20,7 @@ psycopg[binary,pool]==3.3.5
 # prometheus container on the internal docker network scrapes it) -- see deploy/nginx.conf
 # and deploy/prometheus.yml.
 prometheus-fastapi-instrumentator==8.1.0
+# 2026-12-30: traffic analytics -- country lookup from a LOCAL mmdb file only (GEOIP_DB_PATH).
+# Visitor IPs are never sent to an external lookup service. Optional at runtime: without the
+# file (or this package) country stays empty.
+maxminddb==3.3.0

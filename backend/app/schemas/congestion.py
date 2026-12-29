@@ -71,7 +71,7 @@ class ForecastMeta(BaseModel):
     cache: Literal["hit", "miss"] = "miss"
     is_stale: bool = False
     degraded: bool = False
-    days: int = 14                # 실제 적용된 조회 윈도우(clamp 후)
+    days: int = 17                # 실제 적용된 조회 윈도우(clamp 후)
     notice: str | None = None     # 예측치 고지(항상 존재). stale 이면 앞에 폴백 문구가 붙는다
 
 

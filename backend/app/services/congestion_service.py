@@ -40,7 +40,7 @@ LIMIT_MIN = 1
 LIMIT_MAX = 50
 
 # --- 부록 M: 한적한 날 예보 ---
-FORECAST_DAYS_DEFAULT = 14
+FORECAST_DAYS_DEFAULT = 17
 FORECAST_DAYS_MIN = 1
 FORECAST_DAYS_MAX = 35   # 계약 상한. 원천 실측 커버리지는 17일이라 실제로는 그만큼만 온다.
 FORECAST_SPOT_LIMIT = 10  # spot_name 미지정 시 전광판 상위 N곳

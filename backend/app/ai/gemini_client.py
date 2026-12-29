@@ -37,6 +37,22 @@ logger = logging.getLogger("sumeungil.ai.gemini")
 _QUOTA_WINDOW_SEC = 24 * 60 * 60
 _quota_hits: deque[float] = deque()
 _last_success_ts: float | None = None
+_call_count = 0
+_elapsed_ms = 0.0
+
+
+def call_stats() -> tuple[int, float | None]:
+    return _call_count, round(_elapsed_ms / _call_count, 1) if _call_count else None
+
+
+async def _post(client, url, body, api_key):
+    global _call_count, _elapsed_ms
+    started = time.monotonic()
+    try:
+        return await client.post(url, json=body, headers={"x-goog-api-key": api_key})
+    finally:
+        _call_count += 1
+        _elapsed_ms += (time.monotonic() - started) * 1000
 
 
 def _record_quota_hit(now: float | None = None) -> None:
@@ -164,13 +180,13 @@ async def chat(
     try:
         async with asyncio.timeout(timeout_sec):
             async with httpx.AsyncClient(timeout=timeout_sec) as client:
-                resp = await client.post(url, json=body, headers={"x-goog-api-key": api_key})
+                resp = await _post(client, url, body, api_key)
                 if resp.status_code in (429, 503):
                     if resp.status_code == 429:
                         _record_quota_hit()
                     logger.info("gemini retry=1 status=%d", resp.status_code)
                     await asyncio.sleep(0.8)
-                    resp = await client.post(url, json=body, headers={"x-goog-api-key": api_key})
+                    resp = await _post(client, url, body, api_key)
         outcome = str(resp.status_code)
     except (httpx.HTTPError, TimeoutError) as exc:
         raise GeminiError(f"gemini request failed: {type(exc).__name__}") from exc

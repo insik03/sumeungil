@@ -81,6 +81,7 @@ class Settings:
         self.llm_provider: str = "ollama"
         self.course_llm_provider: str = "gemini"
         self.summary_store_dir: str = os.getenv("SUMMARY_STORE_DIR", str(BACKEND_DIR / "data" / "ai-summaries"))
+        self.summary_refresh_enabled: bool = os.getenv("SUMMARY_REFRESH_ENABLED", "false").strip().lower() == "true"
         self.gemini_api_key: str = os.getenv("GEMINI_API_KEY", "").strip()
         # 모델명은 Google AI Studio 의 현재 목록에서 확인 후 .env 로 고정한다. 2026-09-03 운영
         # 실측: gemini-2.5-flash 는 "no longer available to new users"(404) — API 가 안내한
@@ -435,6 +436,10 @@ class Settings:
         # 핵심 지표는 이 백엔드가 직접 Prometheus에서 읽어 콘솔 안에 표시하고, 상세 조회는
         # 링크로만 연결한다.
         self.grafana_url: str = os.getenv("GRAFANA_URL", "https://grafana.aitestbed.kr").strip()
+        # 2026-12-30 트래픽 분석 — 국가 판별용 로컬 mmdb 파일 경로(GeoLite2-Country 또는
+        # DB-IP Country Lite 형식). 비워 두면 국가는 "미확인"으로 남는다. 방문자 IP 를 외부
+        # 조회 서비스로 보내지 않기 위해 **파일 조회만** 지원한다(util/visit_meta.py).
+        self.geoip_db_path: str = os.getenv("GEOIP_DB_PATH", "").strip()
 
     @property
     def sqlite_file(self) -> Path:

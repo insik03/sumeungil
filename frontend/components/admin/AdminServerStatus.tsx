@@ -44,9 +44,20 @@ export default function AdminServerStatusTab({ onSessionLost }: { onSessionLost:
   }
   if (!data) return <div className="admin-row admin-row--skeleton" />;
 
+  const resources = (
+    <div className="admin-traffic__kpis">
+      {([["CPU", data.cpu_pct], ["메모리", data.ram_pct]] as const).map(([label, value]) => (
+        <div className="admin-kpi" key={label}>
+          <span className="admin-kpi__num">{value == null ? "—" : value + "%"}</span>
+          <span className="admin-kpi__label">서버 {label} 사용률 · 조회 시점</span>
+        </div>
+      ))}
+    </div>
+  );
   if (!data.reachable) {
     return (
       <div className="admin-traffic">
+        {resources}
         <div className="admin-empty">
           <p>운영 지표 서버(Prometheus)에 연결할 수 없어요.</p>
           <p className="admin-traffic__none">서버가 다운된 것과는 달라요 — 지표 수집 경로만 확인이 필요할 수 있어요.</p>
@@ -93,6 +104,15 @@ export default function AdminServerStatusTab({ onSessionLost }: { onSessionLost:
         </div>
       </div>
 
+      {resources}
+      <section className="admin-traffic__block">
+        <h3 className="admin-traffic__title">API별 5xx 오류율 · 최근 24시간</h3>
+        {!data.api_errors ? <p>경로별 지표를 확인할 수 없어요.</p> :
+          Object.keys(data.api_errors).length === 0 ? <p>집계된 서버 오류가 없어요.</p> :
+          Object.entries(data.api_errors).map(([path, rate]) => (
+            <p key={path} className="admin-traffic__caption">{path} · {rate}%</p>
+          ))}
+      </section>
       {noTraffic && (
         <p className="admin-traffic__caveat">최근 24시간 동안 요청이 없어서 응답시간·에러율은 표시되지 않아요.</p>
       )}

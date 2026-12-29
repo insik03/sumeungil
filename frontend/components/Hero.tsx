@@ -7,9 +7,10 @@ import {
   FeaturedSpot,
   RegionSearchItem,
   fetchFeatured,
+  fetchProvinceSlides,
   fetchRegionSearch,
 } from "../lib/api";
-import { PROVINCE_REGIONS, SIDO_REGIONS, SidoRegion } from "./regions/constants";
+import { SIDO_REGIONS, SidoRegion } from "./regions/constants";
 import { useHotRegions } from "../lib/useHotRegions";
 import ChipScrollRow from "./ChipScrollRow";
 
@@ -62,33 +63,6 @@ function prefersReducedMotion(): boolean {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-/** 사진이 없는 스팟(빈 카드/폴백 카드) 후보 목록에서 사진 있는 첫 번째를 고른다. */
-const PROVINCE_CANDIDATE_LIMIT = 10;
-
-/**
- * 대표 지시(2026-08-16) — 지역 미선택(첫 진입) 상태의 히어로 캐러셀은 "도" 9곳의 대표 스팟을
- * 한 곳씩만 가져와 채운다. trending 1위를 우선하고, trending이 비면(도에 따라 congestion 랭킹
- * 후보가 없을 수 있음) hidden_picks로 폴백한다. 실패한 도는 조용히 빠진다(지어내지 않는다 —
- * 9개를 억지로 채우지 않고 성공한 만큼만 보여준다).
- *
- * 대표 지적(2026-08-17) — "사진 없는 스팟이 캐러셀에 들어가니 어색함". limit=1로 순위 1위만
- * 가져오면 그 스팟이 사진이 없어도 그대로 쓸 수밖에 없었다. limit을 넉넉히 올려 후보 풀을
- * 받아온 뒤(trending 우선, 부족하면 hidden_picks) image_url이 있는 첫 후보를 고른다 — 순위
- * 자체를 재판정하지 않고(§4.1 규약 준수) "사진 있는 것 중 1등"으로 좁히기만 한다.
- */
-async function fetchProvinceRepresentative(
-  regionCode: string,
-  signal: AbortSignal
-): Promise<FeaturedSpot | null> {
-  try {
-    const res = await fetchFeatured(regionCode, PROVINCE_CANDIDATE_LIMIT, signal);
-    const candidates = [...res.trending, ...res.hidden_picks];
-    return candidates.find((s) => !!s.image_url) ?? candidates[0] ?? null;
-  } catch {
-    return null;
-  }
-}
-
 interface HeroProps {
   /** 현재 선택된 지역(칩/검색으로 선택). null이면 기본 지역(해운대) */
   selectedRegion: RegionSearchItem | null;
@@ -136,6 +110,7 @@ export default function Hero({ selectedRegion, onSelectRegion, regionResolved = 
     if (selectedRegion) {
       fetchFeatured(selectedRegion.sigungu_cd, CAROUSEL_LIMIT, controller.signal)
         .then((res) => {
+          if (controller.signal.aborted) return;
           setSlides(res.trending);
           setSlidesStatus("success");
           setActiveIndex(0);
@@ -146,14 +121,10 @@ export default function Hero({ selectedRegion, onSelectRegion, regionResolved = 
           setSlidesStatus("error");
         });
     } else {
-      // 지역 미선택(첫 진입) — 특정 지역에 쏠리지 않게 도 9곳의 대표 사진 한 장씩(9개 병렬 호출,
-      // 순차 왕복 아님 — 체감 지연은 가장 느린 1건 수준).
-      Promise.all(
-        PROVINCE_REGIONS.map((p) => fetchProvinceRepresentative(p.regionCode, controller.signal))
-      )
+      fetchProvinceSlides(controller.signal)
         .then((results) => {
           if (controller.signal.aborted) return;
-          setSlides(results.filter((s): s is FeaturedSpot => s !== null));
+          setSlides(results);
           setSlidesStatus("success");
           setActiveIndex(0);
         })
@@ -563,24 +534,31 @@ export default function Hero({ selectedRegion, onSelectRegion, regionResolved = 
 
           {slidesStatus !== "loading" &&
             (looped ? [...slides.slice(-CLONES), ...slides, ...slides.slice(0, CLONES)] : slides).map((spot, idx, arr) => {
-              const hasPhoto = !!spot.image_url;
+              const isPrimary = idx === (looped ? CLONES : 0);
               // 양끝 CLONES 장은 순환용 복제 — 화면엔 보이지만 접근성 트리·탭 순서에서는 뺀다.
               const isClone = looped && (idx < CLONES || idx >= arr.length - CLONES);
               return (
                 <Link
                   key={isClone ? `clone-${idx}-${spot.id}` : spot.id}
                   href={`/spot/${spot.id}`}
+                  prefetch={false}
                   role="listitem"
                   aria-hidden={isClone || undefined}
                   tabIndex={isClone ? -1 : undefined}
-                  className={`hero-carousel__card${hasPhoto ? "" : " hero-carousel__card--noimg"}`}
-                  style={
-                    hasPhoto
-                      ? ({ "--slide-photo": `url("${spot.image_url}")` } as React.CSSProperties)
-                      : undefined
-                  }
+                  className={`hero-carousel__card${spot.image_url ? " hero-carousel__card--photo" : " hero-carousel__card--noimg"}`}
                   aria-label={`${spot.name}, ${spot.region_name} — 자세히 보기`}
                 >
+                  {spot.image_url && (
+                    // eslint-disable-next-line @next/next/no-img-element -- 공공 관광 사진 호스트를 그대로 사용한다.
+                    <img
+                      className="hero-carousel__photo"
+                      src={spot.image_url}
+                      alt=""
+                      loading={isPrimary ? "eager" : "lazy"}
+                      fetchPriority={isPrimary ? "high" : "low"}
+                      decoding="async"
+                    />
+                  )}
                   <span className="hero-carousel__overlay">
                     <strong className="hero-carousel__title">{spot.name}</strong>
                     <span className="hero-carousel__meta">{spot.region_name}</span>

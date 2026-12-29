@@ -18,6 +18,9 @@
 정적 자산(`/_next/`, 이미지), 헬스체크, 관리자 경로는 제외한다. 셋 다 "사람이 서비스를
 쓴 흔적"이 아니다. 특히 관리자 경로를 넣으면 운영자가 콘솔을 볼 때마다 방문자 수가
 올라가 자기 통계를 자기가 오염시킨다.
+
+2026-12-30: 요청마다 분류 라벨(사람 추정·봇·모니터링·미분류·내부)을 붙인다(`visit_labels`).
+모니터링(`/metrics`)과 내부 테스트 접속은 세션 표에만 남고 방문자·경로·시간대 집계에서 빠진다.
 """
 
 from __future__ import annotations
@@ -32,6 +35,7 @@ from starlette.requests import Request
 
 from ..repositories import visit_repo
 from ..util.time import now_kst
+from ..util.visit_meta import classify, country_code, ref_source
 from .rate_limit import extract_client_ip, scope_path
 
 logger = logging.getLogger("sumeungil.middleware.visit_log")
@@ -144,6 +148,53 @@ def visit_ip_hash(ip: str | None) -> str:
     return hmac.new(key, _IP_LABEL + raw, hashlib.sha256).hexdigest()[:16]
 
 
+# --- 내부 테스트 접속 제외 (2026-12-30) -----------------------------------------
+# 운영자·개발자 기기를 통계에서 뺀다. 두 가지 중 하나면 내부 접속이다:
+#   ① 유효한 관리자 세션 쿠키(콘솔에 로그인해 있는 동안 자동)
+#   ② 콘솔에서 "이 브라우저 제외"를 켜면 받는 쿠키 — 값은 서버 시크릿으로 만든 HMAC 이라
+#      시크릿 없이는 만들 수 없다. **서명 없는 플래그로 두면 안 된다** — 아무나 그 쿠키를 달고
+#      반복 요청 감지에서 빠져나갈 수 있다.
+INTERNAL_COOKIE = "sumeungil_internal"
+INTERNAL_COOKIE_MAX_AGE = 90 * 24 * 3600
+_INTERNAL_LABEL = b"sumeungil.visit.internal.v1"
+
+
+def internal_token() -> str:
+    """내부 제외 쿠키 값. 키가 없으면 빈 문자열(= 기능 꺼짐)."""
+    key = _secret_key()
+    return hmac.new(key, _INTERNAL_LABEL, hashlib.sha256).hexdigest() if key else ""
+
+
+def is_internal(request: Request) -> bool:
+    token = internal_token()
+    cookie = request.cookies.get(INTERNAL_COOKIE, "")
+    if token and hmac.compare_digest(cookie.encode("utf-8"), token.encode("utf-8")):
+        return True
+    from ..deps import get_admin_auth
+
+    auth = get_admin_auth()
+    return bool(auth.enabled and auth.verify_token(request.cookies.get(auth.cookie_name)) is not None)
+
+
+def visit_labels(
+    request: Request, ip: str | None, *, path: str, is_page: bool = False, ref_host: str | None = None
+) -> dict:
+    """`visit_repo.record` 에 넘길 분류 라벨. 미들웨어와 페이지 비콘이 **같은 함수**를 쓴다 —
+    판별이 갈리면 한 방문이 두 세션으로 쪼개진다. 원본 UA·IP·리퍼러는 여기서 버려진다."""
+    if is_internal(request):
+        return {"ua_kind": "internal"}
+    ua_kind, browser, device = classify(
+        request.headers.get("user-agent"),
+        has_accept_language=bool(request.headers.get("accept-language")),
+        path=path,
+    )
+    ref_type, ref = ref_source(ref_host, request.headers.get("host")) if is_page else ("", "")
+    return {
+        "ua_kind": ua_kind, "browser": browser, "device": device,
+        "country": country_code(ip), "ref_type": ref_type, "ref_host": ref,
+    }
+
+
 class VisitLogMiddleware(BaseHTTPMiddleware):
     """요청 1건을 (날짜, ip_hash) 단위 집계에 더한다.
 
@@ -185,6 +236,7 @@ class VisitLogMiddleware(BaseHTTPMiddleware):
             if not ip_hash:
                 # 가명화 키 미설정 → 집계 자체를 건너뛴다(fail-closed, 경고는 1회만).
                 return response
+            labels = visit_labels(request, ip, path=path)
             await self._db.awrite(
                 lambda conn: visit_repo.record(
                     conn,
@@ -193,6 +245,7 @@ class VisitLogMiddleware(BaseHTTPMiddleware):
                     ip_hash=ip_hash,
                     path=fold_path(path),
                     now_iso=now.isoformat(timespec="seconds"),
+                    **labels,
                 )
             )
         except Exception as exc:  # noqa: BLE001
@@ -202,4 +255,7 @@ class VisitLogMiddleware(BaseHTTPMiddleware):
         return response
 
 
-__all__ = ("VisitLogMiddleware", "fold_path", "visit_ip_hash")
+__all__ = (
+    "INTERNAL_COOKIE", "INTERNAL_COOKIE_MAX_AGE", "VisitLogMiddleware", "fold_path",
+    "internal_token", "is_internal", "visit_ip_hash", "visit_labels",
+)

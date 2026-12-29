@@ -62,7 +62,7 @@ class OutlookCongestion(BaseModel):
     available: bool = False
     basis: CongestionBasis = "none"
     level: Literal["low", "mid", "high", "unknown"] = "unknown"
-    index: int | None = None       # 0~100 (그 날짜 지역 평균 집중률, 반올림)
+    index: float | None = None     # 0~100 (그 날짜 지역 평균 집중률)
     summary: str | None = None
     notice: str | None = None
 

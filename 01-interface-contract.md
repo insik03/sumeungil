@@ -4775,6 +4775,36 @@ schema_version 3
 - 봇/크롤러도 방문자로 센다(User-Agent 판별을 하지 않는다).
 - `visit_repo.prune` 은 만들었으나 **아직 자동 호출되지 않는다** — 90일 뒤 정리 스케줄 필요.
 
+### X.1 트래픽 분석 (2026-12-30 추가)
+
+위 "남은 한계" 중 봇 미구분을 메우고, 국가·유입 경로·세션 분석과 기간 조회를 더했다.
+
+```
+schema_version 15
+  visit_session (id, day, ip_hash, ua_kind, browser, device, country, ref_type, ref_host,
+                 started_at, last_seen, page_views, hits)
+```
+같은 날·같은 `ip_hash`·같은 브라우저의 요청이 30분 넘게 끊기기 전까지가 한 행(세션)이다.
+**원본 IP·User-Agent 원문·리퍼러 URL 은 저장하지 않는다** — 요청 시점에 판별한 라벨만 남긴다.
+보관은 기존과 같은 90일(`visit_repo.prune`).
+
+| 항목 | 값 |
+|---|---|
+| 분류(`category`) | `human`(브라우저 UA + 페이지 비콘) · `bot`(UA 자칭) · `monitor`(`/metrics`·모니터링 UA) · `unknown`(그 외 전부) · `internal`(제외분). **전부 추정** |
+| 국가(`country`) | 접속 시점에 서버의 로컬 mmdb(`GEOIP_DB_PATH`)로 판별한 ISO 코드. 파일이 없으면 빈 문자열. 외부 조회 없음 |
+| 유입(`ref_type`,`ref_host`) | 브라우저가 리퍼러의 **호스트명만** 보낸다(`POST /api/v1/visit` 의 `ref`, 선택). `direct`·`search`·`external`·`internal` |
+| `GET /api/v1/admin/traffic/analytics?start=YYYY-MM-DD&end=YYYY-MM-DD` | 인증 필요. 기본 최근 7일, 90일 안으로 잘림, 형식 오류 400. `collected_since` 이전 날짜는 데이터 없음(0 이 아님) |
+| `POST /api/v1/admin/traffic/internal` `{enabled}` | 인증 필요. 이 브라우저를 통계에서 제외하는 서명 쿠키(`sumeungil_internal`, HttpOnly, 90일) 발급/삭제 |
+| 내부 접속 판정 | 유효한 관리자 세션 쿠키 **또는** 위 제외 쿠키 |
+| 기존 집계 변화 | `/metrics`(Prometheus 수집)와 내부 접속은 `visit_daily`·경로·시간대 집계에서 **빠진다** |
+| 급증 | 종료일 요청 수 ≥ 직전 7일 평균 × 2 이고 ≥ 100건. 비교할 날이 3일 미만이면 판정하지 않는다 |
+| 반복 요청 | 한 세션 200건 이상, 또는 분당 60건 이상으로 30건 초과 |
+| OpenAPI admin 경로 수 | 19 → **21** |
+
+검증: `backend/scripts/verify_traffic_analytics.py`.
+한계: 일반 브라우저 UA 로 위장하고 JS 를 실행하는 자동화 도구는 `human` 에 섞인다.
+JS 를 실행하지 않는 크롤러는 프론트 컨테이너만 거쳐 백엔드에 닿지 않으므로 여전히 집계되지 않는다.
+
 ---
 
 ## 부록 Y — 지역 허브 A안: 시도 전체 집계 (2026-08-11)

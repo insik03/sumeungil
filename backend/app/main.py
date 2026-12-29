@@ -10,8 +10,10 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-from contextlib import asynccontextmanager
+import sys
+from contextlib import asynccontextmanager, suppress
 from datetime import timedelta
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -206,6 +208,31 @@ async def _prewarm_all() -> None:
     await _prewarm_home()
 
 
+async def _daily_ai_summary_refresh_loop() -> None:
+    script = Path(__file__).resolve().parents[1] / "scripts" / "refresh_summaries.py"
+    while True:
+        now = now_kst()
+        next_run = now.replace(hour=3, minute=30, second=0, microsecond=0)
+        if next_run <= now:
+            next_run += timedelta(days=1)
+        await asyncio.sleep((next_run - now).total_seconds())
+
+        try:
+            process = await asyncio.create_subprocess_exec(sys.executable, str(script))
+        except OSError as exc:
+            logger.warning("Summary refresh could not start: %s", type(exc).__name__)
+            continue
+        try:
+            status = await process.wait()
+        except asyncio.CancelledError:
+            with suppress(ProcessLookupError):
+                process.terminate()
+            await process.wait()
+            raise
+        if status:
+            logger.warning("Summary refresh exited with status=%d", status)
+
+
 def _warn_if_session_secret_derived() -> None:
     """`ADMIN_SESSION_SECRET` 미설정을 기동 시 **1회** 경고한다 (2026-08-18 보안 M-2).
 
@@ -271,16 +298,18 @@ async def lifespan(app: FastAPI):
         if settings.slack_webhook_url and 0 <= settings.slack_daily_summary_hour <= 23
         else None
     )
-    yield
-    if not prewarm_task.done():
-        prewarm_task.cancel()
-    if retention_task is not None and not retention_task.done():
-        retention_task.cancel()
-    if not visit_retention_task.done():
-        visit_retention_task.cancel()
-    if summary_task is not None and not summary_task.done():
-        summary_task.cancel()
-    get_database().close()
+    ai_refresh_task = (
+        asyncio.create_task(_daily_ai_summary_refresh_loop()) if settings.summary_refresh_enabled else None
+    )
+    try:
+        yield
+    finally:
+        tasks = [task for task in (prewarm_task, retention_task, visit_retention_task, summary_task, ai_refresh_task)
+                 if task is not None]
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        get_database().close()
 
 
 # 대화형 API 문서는 **개발에서만** 연다 (보안 점검 M-4, 2026-08-09).
