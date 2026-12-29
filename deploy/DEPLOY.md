@@ -16,7 +16,7 @@
 [nginx]  ─ /      ──▶ [frontend:3000]  Next.js 15
          └ /api/  ──▶ [backend:8000]   FastAPI (uvicorn, worker 1)
                             │
-                            └────────▶ [ollama:11434]  qwen2.5:7b (CPU 추론)
+                            └────────▶ [ollama:11434]  Qwen3 4B (CPU 추론)
 ```
 
 호스트에 열리는 포트는 **80 하나뿐**이다. backend/frontend/ollama 는 도커 내부 네트워크에만
@@ -30,15 +30,17 @@ Oracle Cloud 콘솔 → Compute → Instances → **Create instance**
 
 | 항목 | 값 | 이유 |
 |---|---|---|
-| Shape | **VM.Standard.A1.Flex** (Ampere ARM) | Always Free 대상. x86 (E2.1.Micro)는 1GB RAM 이라 7B LLM 불가 |
-| OCPU / Memory | **4 OCPU / 24 GB** | Always Free 한도 전량. 4개를 한 VM 에 몰아야 LLM 추론이 견딘다 |
+| 홈 리전 | **South Korea Central (Seoul), ap-seoul-1** | Always Free VM은 홈 리전에서 생성한다. 춘천에서는 A1 무료 VM을 만들 수 없다 |
+| Shape | **VM.Standard.A1.Flex** (Ampere ARM, Always Free eligible 표시 확인) | Next.js, FastAPI, PostgreSQL, Ollama를 한 VM에 배포 |
+| OCPU / Memory | **2 OCPU / 12 GB** | 2026-12-17 기준 Always Free 계정의 A1 한도. 기존 A1 인스턴스도 합산 |
 | Image | **Canonical Ubuntu 22.04** (aarch64 빌드) | 지시서 확정값. 24.04 도 동작하나 아래 명령은 22.04 기준 |
 | Boot volume | **100 GB** | Always Free 블록스토리지 200GB 내. 모델 5GB + 이미지 2GB + 시드 데이터 여유 |
 | VCN / Subnet | Public subnet, **public IPv4 주소 할당** | 외부 접속용 |
 | SSH key | 로컬 공개키 등록 | 비밀번호 로그인 없음 |
 
-> **용량 부족(Out of host capacity) 에러**는 Always Free ARM 에서 흔하다. 다른 가용성 도메인
-> (AD-1/2/3)으로 바꿔 재시도하거나 시간을 두고 다시 시도한다. 유료 전환 없이 해결 가능하다.
+> 위 서울 설정은 가입 화면에서 서울을 홈 리전으로 선택할 수 있거나 이미 서울에 계정이 있는 경우에 사용한다. 2026-12-17 사용자 가입 화면에는 서울과 춘천이 표시되지 않았다. 국내 VM이 필요하면 Azure for Students에서 현재 구독에 Korea Central이 허용되는지 확인하거나, 신규 가입 자격이 있는 경우 AWS Free account plan에서 서울 리전의 무료 플랜 대상 EC2 인스턴스를 확인한다. 두 옵션 모두 크레딧 잔액과 사용 기간을 확인한다.
+>
+> [Oracle Always Free 한도](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm) · [Oracle 리전 목록](https://docs.oracle.com/en-us/iaas/Content/General/Concepts/regions.htm) · [Azure for Students](https://azure.microsoft.com/ko-kr/free/students/) · [AWS Free account plan](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/free-tier-plans.html)
 
 접속: `ssh -i ~/.ssh/<키> ubuntu@<VM_PUBLIC_IP>`
 
@@ -208,7 +210,7 @@ docker compose ps        # 5개 다 Up 인지(postgres는 Up (healthy))
 네트워크 실패 시 부팅 자체가 막힌다):
 
 ```bash
-docker compose exec ollama ollama pull qwen2.5:7b   # 약 4.7GB, 수 분 소요
+docker compose exec ollama ollama pull qwen3:4b-instruct-2507-q4_K_M
 docker compose exec ollama ollama list              # 목록에 보이면 성공
 ```
 
@@ -218,7 +220,7 @@ docker compose exec ollama ollama list              # 목록에 보이면 성공
 첫 추론 워밍업(선택, 응답 지연 체감 제거):
 
 ```bash
-docker compose exec ollama ollama run qwen2.5:7b "안녕" --verbose
+docker compose exec ollama ollama run qwen3:4b-instruct-2507-q4_K_M "안녕" --verbose
 ```
 
 ---
@@ -644,7 +646,7 @@ docker stats                            # CPU/메모리 실시간
 
 | 볼륨 | 내용 | 유실 시 |
 |---|---|---|
-| `ollama-models` | qwen2.5:7b 가중치 | 다시 `ollama pull` 하면 복구됨 (백업 불필요) |
+| `ollama-models` | Qwen3 4B 가중치 | 다시 `ollama pull` 하면 복구됨 (백업 불필요) |
 | **`postgres-data`** | **후기·공유코스·로그인 계정·온보딩 프로필·AI 코스 전부** | **복구 불가** |
 | `sumeungil-data` | 과거 SQLite 파일(이관 완료 후 사실상 미사용) | 이관이 끝났다면 무해, 백업 우선순위 낮음 |
 
@@ -968,3 +970,41 @@ echo "grafana:$(openssl passwd -apr1 '새_비밀번호')" > prom.htpasswd
 docker compose up -d --force-recreate nginx
 ```
 Grafana 쪽 데이터소스 설정에서도 새 비밀번호로 다시 저장해야 한다.
+
+---
+
+## 트래픽 분석 배포 (2026-12-30)
+
+운영 대시보드 "트래픽" 탭의 분류(사람 추정·봇·모니터링·미분류)·국가·유입 경로·세션 분석.
+
+**DB 마이그레이션** — 따로 돌릴 것이 없다. backend 가 기동하면서 `visit_session` 표와 인덱스를
+`CREATE ... IF NOT EXISTS` 로 만들고 `schema_version` 을 15 로 올린다(기존 표는 건드리지 않는다).
+기존 방문 집계(`visit_daily` 등)는 그대로 남고, 새 분석 정보는 **배포 이후 접속부터** 쌓인다 —
+그 이전 날짜는 화면에 "수집 전"으로 나온다. 되돌릴 때는 이전 이미지로 내린 뒤
+`DROP TABLE visit_session; DELETE FROM schema_version WHERE version = 15;` 를 실행한다
+(이전 버전은 schema_version 이 자기 값과 다르면 기동을 거부한다).
+
+### 국가 판별 DB (선택)
+
+국가는 **서버 안의 파일**로만 판별한다. 방문자 IP 를 외부 조회 서비스로 보내지 않는다.
+파일이 없으면 국가만 "미확인"으로 남고 나머지 분석은 정상 동작한다.
+
+1. 국가 단위 mmdb 파일을 받는다. 둘 중 하나:
+   - DB-IP "IP to Country Lite" (CC BY 4.0, 가입 불필요) — https://db-ip.com/db/download/ip-to-country-lite
+   - MaxMind GeoLite2-Country (무료 계정·라이선스 키 필요) — https://dev.maxmind.com/geoip/geolite2-free-geolocation-data
+2. 서버의 `deploy/geoip/country.mmdb` 로 둔다(이 폴더는 커밋하지 않는다).
+   ```bash
+   mkdir -p deploy/geoip && gunzip -c dbip-country-lite-YYYY-MM.mmdb.gz > deploy/geoip/country.mmdb
+   ```
+3. `docker compose up -d backend` — 파일은 기동 후 첫 조회 때 한 번 연다. 파일을 바꾸면 backend 를 재시작한다.
+4. 확인: 관리자 콘솔 → 트래픽 → "국가별 방문자"에 "DB 파일이 설정되지 않아" 안내가 사라진다.
+   못 열면 backend 로그에 `국가 판별 비활성화` 경고가 1회 남는다.
+
+IP 대역은 계속 바뀐다. 한 달에 한 번쯤 파일을 새로 받아 교체한다(안 바꿔도 동작하지만 정확도가 떨어진다).
+DB-IP 파일을 쓰면 라이선스상 출처("IP Geolocation by DB-IP")를 밝혀야 한다.
+
+### 내부 테스트 접속 제외
+
+관리자 콘솔에 로그인해 있는 브라우저의 접속은 자동으로 통계에서 빠진다. 로그아웃 뒤에도 빼려면
+콘솔 → 트래픽 → "이 브라우저를 통계에서 제외"를 기기마다 한 번 누른다(90일 유지).
+제외 쿠키 값은 `ADMIN_SESSION_SECRET` 에서 만든다 — 그 값을 교체하면 모든 기기의 제외가 풀린다.

@@ -1,5 +1,12 @@
 # Hybrid AI 구현 계획 및 운영
 
+## 2026-12-18 운영 복구 기록
+
+- 서울 GCP 배포에서 코스 생성 모델은 `GEMINI_MODEL=gemini-3.1-flash-lite`로 지정했다. 예시 코스에서 장소별 이유, 제목, 요약 생성을 확인했다. 일반 관광지와 축제 요약은 로컬 Ollama를 계속 사용한다.
+- 배포 시 `deploy/.env`와 런타임용 `deploy/.backend.env`의 설정을 일치시킨다. 지도용 공개 ID가 바뀌면 프런트엔드를 다시 빌드한다. Gemini 키와 로그인 비밀키는 프런트엔드에 전달하지 않는다.
+- 관리자 AI 사용량 탭에서 서버 재시작 이후 Gemini 요청 수와 평균 응답 시간을 확인한다. 재시도도 별도 요청으로 집계한다. 일일 코스 요청 상한과 외부 API 호출 횟수는 서로 다르다.
+- 매일 한국 시간 03시 30분에 시작하는 작업은 요약 저장소의 `refresh-report.json`에 최근 실행 상태와 집계를 남긴다. 첫 실행 전에는 대기 상태다. 관광지 신규 등록은 기존 시드 갱신 절차가 필요하다.
+
 ## Phase 1 — 저장소 분석
 
 - Python/FastAPI 백엔드, Next.js/React/TypeScript 프론트엔드.
@@ -40,17 +47,19 @@
 # deploy/에서, 배포 승인 후 수행하는 운영 절차
 docker compose up -d --build backend ollama frontend
 docker compose exec ollama ollama pull qwen3:4b-instruct-2507-q4_K_M
+docker compose exec -T backend python scripts/refresh_summaries.py
 docker compose exec backend python scripts/build_spot_summaries.py --limit 50
 docker compose exec backend python scripts/build_festival_summaries.py --limit 50
 docker compose exec backend python scripts/build_spot_summaries.py --all --report-only
 docker compose stats --no-stream
 ```
 
-관광지 수집 명령으로 `spots_seed.json`을 갱신한 다음 관광지 요약 배치를 실행한다.
-축제 배치는 기존 전국 수집 함수를 호출해 TourAPI·표준데이터 원문을 확보한다.
-배치는 기본적으로 한 번 실행하고 종료한다. 자동 스케줄러/추가 큐 서버는 설치하지 않았다.
-기존 수집 스케줄이 있으면 수집 완료 후 이 명령을 연결하고, 시연 전에는 소규모 배치부터 확인한다.
-축제 데이터의 수집 범위는 기존 `festival_service`의 기간 제한을 따른다.
+Docker Compose의 백엔드는 매일 한국시간 03:30에 `refresh_summaries.py`를 실행한다.
+배포 직후 바로 처리하려면 위의 수동 실행 명령을 한 번 실행한다. 자동 실행을 중지하려면 Compose의 `.env`에 `SUMMARY_REFRESH_ENABLED=false`를 설정한 뒤 백엔드를 다시 생성한다.
+
+축제 배치는 TourAPI와 표준데이터의 현재 축제 목록에서 한 번에 최대 25건을 확인한다. 관광지 배치는 TourAPI 동기화 목록에서 최근 3일 수정분 중 숨은길에 등록된 장소를 최대 60건 먼저 확인하고, 기존 관광지 목록도 최대 100건씩 순회한다. 전체 장소를 확인하는 데 걸리는 시간은 원천·Ollama 응답과 목록 크기에 따라 달라진다. 새 관광지를 추천 목록에 추가하는 작업은 기존 `spots_seed.json` 수집 및 배포 절차를 따른다.
+
+확인 위치는 `/app/data/ai-summaries/refresh-positions.json`에 원자적으로 보관한다. 원천 쿼터 소진이나 실행시간 제한 때 완료한 위치부터 다음 실행에서 이어간다. 자동 배치는 설명당 재시도를 생략하며 연속 추론 실패가 나면 중단한다. 동일 원문은 요약을 재사용하며, 새로 생성한 요약은 검증을 통과했을 때만 표시한다. 생성 대기 중에는 상세 화면에 원문 발췌를 표시한다.
 
 두 배치는 같은 OS 파일 잠금을 사용한다. 중복 실행은 즉시 실패하며 프로세스 종료 시 잠금이 해제된다.
 원문과 처리 상태는 추론 전에 저장하고, 성공·실패마다 파일을 원자적으로 교체한다.

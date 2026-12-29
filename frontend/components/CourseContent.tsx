@@ -30,7 +30,7 @@ import ShareCourseButton from "./course/ShareCourseButton";
 import SaveCourseButton from "./course/SaveCourseButton";
 import { CATEGORY_META, DEFAULT_REGION, regionSelectionFromCode } from "./recommend/constants";
 import { COURSE_CHOICES, composeCourseWish, type CourseChoice } from "./course/opinionExamples";
-import { AXIS_LABEL_FALLBACK, LOADING_EXPECTED_SECONDS, LOADING_MESSAGES, RESULT_AXIS_ORDER } from "./onboarding/constants";
+import { AXIS_LABEL_FALLBACK, RESULT_AXIS_ORDER } from "./onboarding/constants";
 
 type Status = "loading" | "success" | "error";
 /** undefined = sessionStorage 확인 전(SSR와 값이 갈리지 않게 첫 렌더는 항상 undefined). */
@@ -92,33 +92,18 @@ function PrinterIcon() {
   );
 }
 
-/**
- * §47.3(신규, 03-design-spec.md) — 코스짜기 상단 의견 입력 로딩. `OnboardingLoading.tsx`(§B.5-3)와
- * 동일한 실측 문구·경과 초 표기(20~30초)를 재사용하되, 이미 `.onboard-card` 위젯 안에 얹히는
- * 인라인 로딩이라 `.onboard-section`/`.onboard-card` 이중 래핑 없이 `.onboard-loading`만 가져온다.
- * "/ask의 5~10초 문구를 베끼면 실제(20~30초)와 달라 이탈한다"는 지시서 경고를 그대로 따랐다.
- */
 function CourseOpinionLoading() {
   const [elapsed, setElapsed] = useState(0);
   useEffect(() => {
-    const timer = setInterval(() => setElapsed((t) => t + 1), 1000);
+    const started = performance.now();
+    const timer = setInterval(() => setElapsed(Math.floor((performance.now() - started) / 1000)), 1000);
     return () => clearInterval(timer);
   }, []);
-  const progress = Math.min(92, Math.round((elapsed / LOADING_EXPECTED_SECONDS) * 92));
-  const messageIndex = Math.min(
-    LOADING_MESSAGES.length - 1,
-    Math.floor(elapsed / (LOADING_EXPECTED_SECONDS / LOADING_MESSAGES.length))
-  );
   return (
-    <div className="onboard-loading course-opinion__loading" role="status" aria-live="polite">
+    <div className="onboard-loading course-opinion__loading">
       <div className="onboard-loading__spinner" aria-hidden="true" />
-      <p className="onboard-loading__msg">{LOADING_MESSAGES[messageIndex]}</p>
-      <div className="onboard-loading__bar" aria-hidden="true">
-        <div className="onboard-loading__bar-fill" style={{ width: `${progress}%` }} />
-      </div>
-      <p className="onboard-loading__elapsed">
-        {elapsed}초 경과 · 보통 20~30초 정도 걸려요. 화면을 벗어나지 말고 잠시만 기다려주세요.
-      </p>
+      <p className="onboard-loading__msg" role="status">여행 조건에 맞춰 코스를 만드는 중이에요.</p>
+      <p className="onboard-loading__elapsed">{elapsed}초 경과</p>
     </div>
   );
 }

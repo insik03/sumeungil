@@ -201,6 +201,14 @@ class AdminAiStatusResponse(BaseModel):
     last_429_at: str | None = None
     last_success_at: str | None = None
     fallback_suspected: bool = False
+    gemini_calls: int = 0
+    gemini_avg_ms: float | None = None
+    gemini_configured: bool = False
+    naver_configured: bool = False
+    refresh_enabled: bool = False
+    refresh_status: str = "pending"
+    refresh_at: str | None = None
+    refresh_counts: dict[str, int] = Field(default_factory=dict)
     course_llm_used_today: int = 0
     course_llm_cap_global: int = 0
     course_llm_cap_per_user: int = 0
@@ -218,6 +226,9 @@ class AdminServerStatusResponse(BaseModel):
     """
 
     reachable: bool
+    cpu_pct: float | None = None
+    ram_pct: float | None = None
+    api_errors: dict[str, float] | None = None
     backend_up: bool | None = None
     requests_24h: int | None = None
     avg_response_ms: float | None = None
@@ -231,6 +242,9 @@ class AdminTrafficDay(BaseModel):
     day: str
     visitors: int = 0
     hits: int = 0
+    page_visitors: int = 0
+    page_views: int = 0
+    api_hits: int = 0
 
 
 class AdminTrafficPath(BaseModel):
@@ -264,12 +278,109 @@ class AdminTrafficResponse(BaseModel):
     today_visitors: int = 0
     today_hits: int = 0
     today_top_hits: int = 0
+    today_page_visitors: int = 0
+    recent_active: int = 0
+    today_page_views: int = 0
+    today_api_hits: int = 0
+    review_since: str = ""
+    review_visitors: int = 0
+    review_page_views: int = 0
     daily: list[AdminTrafficDay] = Field(default_factory=list)
     top_paths: list[AdminTrafficPath] = Field(default_factory=list)
     hourly: list[AdminTrafficHour] = Field(default_factory=list)
     heavy_clients: list[AdminHeavyClient] = Field(default_factory=list)
     retention_days: int = 0
     generated_at: str
+
+
+# --- 트래픽 분석 (2026-12-30) -------------------------------------------------
+# category ∈ human(사람 추정) | bot | monitor | unknown(미분류) | internal(내부 테스트, 제외분).
+# 전부 **추정**이다 — User-Agent 와 페이지 비콘 유무로만 가른다(repositories/visit_repo._CATEGORY).
+
+
+class AdminTrafficCategoryRow(BaseModel):
+    day: str = ""  # 기간 합계 행에서는 빈 문자열
+    category: str
+    sessions: int = 0
+    visitors: int = 0
+    page_views: int = 0
+    hits: int = 0
+
+
+class AdminTrafficCountryRow(BaseModel):
+    country: str  # ISO 3166-1 alpha-2. 빈 문자열 = 미확인(국가 DB 없음·사설 IP 등)
+    category: str
+    visitors: int = 0
+    sessions: int = 0
+
+
+class AdminTrafficReferrerRow(BaseModel):
+    ref_type: str  # direct | search | external | internal(사이트 내 이동으로 재개된 세션) | ""(미확인)
+    ref_host: str = ""  # 호스트명만. 경로·쿼리는 수집 단계에서 이미 없다
+    sessions: int = 0
+
+
+class AdminTrafficNameRow(BaseModel):
+    name: str
+    sessions: int = 0
+
+
+class AdminTrafficEngagement(BaseModel):
+    """사람(추정) 세션 기준. 세션이 없으면 평균·이탈률은 null(0 으로 지어내지 않는다)."""
+
+    sessions: int = 0
+    page_views: int = 0
+    avg_duration_sec: float | None = None
+    bounce_rate: float | None = None
+
+
+class AdminTrafficSurge(BaseModel):
+    """종료일 요청 수 vs 직전 최대 7일 평균. 비교할 날이 모자라면 baseline_avg 가 null 이다."""
+
+    day: str
+    hits: int = 0
+    baseline_days: int = 0
+    baseline_avg: float | None = None
+    ratio: float | None = None
+    is_surge: bool = False
+
+
+class AdminTrafficRepeater(BaseModel):
+    day: str
+    ip_hash: str
+    category: str
+    country: str = ""
+    hits: int = 0
+    page_views: int = 0
+    started_at: str
+    last_seen: str
+    per_min: float = 0.0
+
+
+class AdminTrafficAnalyticsResponse(BaseModel):
+    start: str
+    end: str
+    collected_since: str | None = None  # 세션 수집을 시작한 날. 그 이전 날짜에는 분석 데이터가 없다
+    geo_enabled: bool = False
+    internal_excluded: bool = False  # 지금 이 브라우저가 "통계 제외" 쿠키를 갖고 있는가
+    daily: list[AdminTrafficCategoryRow] = Field(default_factory=list)
+    categories: list[AdminTrafficCategoryRow] = Field(default_factory=list)
+    countries: list[AdminTrafficCountryRow] = Field(default_factory=list)
+    referrers: list[AdminTrafficReferrerRow] = Field(default_factory=list)
+    browsers: list[AdminTrafficNameRow] = Field(default_factory=list)
+    devices: list[AdminTrafficNameRow] = Field(default_factory=list)
+    engagement: AdminTrafficEngagement = Field(default_factory=AdminTrafficEngagement)
+    surge: AdminTrafficSurge | None = None
+    repeaters: list[AdminTrafficRepeater] = Field(default_factory=list)
+    top_paths: list[AdminTrafficPath] = Field(default_factory=list)
+    hourly: list[AdminTrafficHour] = Field(default_factory=list)
+    retention_days: int = 0
+    generated_at: str
+
+
+class AdminInternalExcludeRequest(BaseModel):
+    enabled: bool
+
 
 class AdminModerationResponse(BaseModel):
     """hide / unhide / delete 공통 응답. 프론트가 목록을 낙관적으로 갱신할 수 있게

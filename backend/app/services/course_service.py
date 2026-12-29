@@ -20,6 +20,7 @@ import random
 from datetime import datetime
 
 from ..ai import course_picker, tag_registry
+from ..util.time import KST
 from ..ai.summarizer import Summarizer
 from ..cache.base import Cache
 from ..clients import tmap_client
@@ -145,8 +146,11 @@ async def _leg_between(a, b, cache: Cache) -> CourseLeg:
         "car": {"minutes": car["minutes"], "meters": car["meters"]} if car else None,
         "path": path,
     }
-    # 성공/실패 무관하게 캐시(반복 호출 방지). 실패도 잠깐 캐시돼 무료 한도를 아낀다.
-    await cache.set(cache_key, leg_dict, settings.tmap_cache_ttl_sec)
+    # 정상 경로는 24시간 재사용하고, 외부 장애가 복구되면 빈 구간은 곧 다시 조회한다.
+    ttl = settings.tmap_cache_ttl_sec
+    if not (walk and car and path):
+        ttl = min(ttl, 300 if walk or car else 60)
+    await cache.set(cache_key, leg_dict, ttl)
     return CourseLeg(
         walk=RouteMode(**leg_dict["walk"]) if leg_dict["walk"] else None,
         car=RouteMode(**leg_dict["car"]) if leg_dict["car"] else None,
@@ -215,7 +219,7 @@ async def build_course_response(
     # 슬롯 휴리스틱 그대로(코스는 항상 나온다).
     # 2026-09-14 비용 상한 — 이 요청이 LLM(선택기+제목/요약)을 써도 되는지 한 번만 판정한다.
     # 캐시 히트는 상한을 소모하지 않는다(Gemini 를 안 부르니까).
-    llm_summarizer = summarizer if await _llm_allowed(cache, user_id) else None
+    llm_summarizer = summarizer if summarizer is not None and await _llm_allowed(cache, user_id) else None
     picked = await _pick_with_llm(wish, scored, personalized, llm_summarizer, cache)
     reasons: dict[int, str] = {}
 
@@ -285,7 +289,6 @@ async def build_course_response(
 
 
 def _kst_day() -> str:
-    from ..util.time import KST
     return datetime.now(KST).strftime("%Y%m%d")
 
 
@@ -297,7 +300,7 @@ async def _llm_allowed(cache: Cache, user_id: int | None) -> bool:
     충분하다. ponytail: Redis 로 바꾸면 INCR 로 교체.
     """
     day = _kst_day()
-    now = datetime.now()
+    now = datetime.now(KST)
     ttl = max(60, int((24 * 3600) - (now.hour * 3600 + now.minute * 60 + now.second)))
     keys = [("llm-cap:global:" + day, settings.course_llm_daily_cap_global)]
     if user_id is not None:
@@ -315,7 +318,7 @@ async def _llm_allowed(cache: Cache, user_id: int | None) -> bool:
 def _pick_cache_key(wish_text: str, candidate_ids: list[int]) -> str:
     """같은 문장 + 같은 후보 집합이면 같은 키. 문장은 공백 정규화·소문자, 후보는 정렬해 해시."""
     norm = " ".join(wish_text.lower().split())
-    raw = norm + "|" + ",".join(str(i) for i in sorted(candidate_ids))
+    raw = _kst_day() + "|" + norm + "|" + ",".join(str(i) for i in sorted(candidate_ids))
     return "course-pick:" + hashlib.sha256(raw.encode("utf-8")).hexdigest()[:24]
 
 

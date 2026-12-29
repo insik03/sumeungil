@@ -1,5 +1,6 @@
 "use client";
 
+import { congestionValue } from "../../lib/congestionDisplay";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import {
@@ -218,7 +219,7 @@ export default function MapPreviewContent() {
               </h2>
               <p style={{ fontSize: 13, opacity: 0.8, margin: "0 0 12px" }}>
                 {picked.available
-                  ? `예상 혼잡도 ${LEVEL_TEXT[picked.level ?? "none"]} · ${Math.round(picked.index ?? 0)}% (관광지 ${picked.sample_count}곳 기준)`
+                  ? `예상 혼잡도 ${LEVEL_TEXT[picked.level ?? "none"]} · ${congestionValue(picked.index ?? 0)}% (관광지 ${picked.sample_count}곳 기준)`
                   : "이 지역은 예상 혼잡도 데이터가 아직 없어요."}
               </p>
               {/* 부록 U.4(2026-08-01, 대표 지시) — 이 자리에 있던 지도는 지웠다.

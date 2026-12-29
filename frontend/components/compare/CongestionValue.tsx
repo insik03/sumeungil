@@ -1,3 +1,4 @@
+import { congestionValue } from "../../lib/congestionDisplay";
 import { CompareSpot } from "../../lib/api";
 import { LEVEL_META, TIER_LABEL } from "./constants";
 
@@ -27,7 +28,7 @@ export default function CongestionValue({ spot }: CongestionValueProps) {
       <span className={`badge ${levelMeta.badgeClass}`}>
         <span className="badge__icon" aria-hidden="true"></span>
         {levelMeta.label}
-        {index != null ? ` ${Math.round(index)}%` : ""}
+        {index != null ? ` ${congestionValue(index)}%` : ""}
       </span>
       <span className="compare-value__tier">데이터 {TIER_LABEL[tier] ?? TIER_LABEL.none}</span>
     </div>

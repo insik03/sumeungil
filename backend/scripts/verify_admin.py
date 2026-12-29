@@ -250,7 +250,9 @@ def phase_b() -> int:
     # 16 = 14 + /admin/inquiries(목록)·/admin/inquiries/{id}/reply(답변, 2026-08-18 추가).
     # 18 = 16 + /admin/users(회원 탭)·/admin/server-status(서버 상태 탭, 둘 다 2026-08-24 추가).
     # 19 = 18 + /admin/ai-status(AI 사용량 탭, 2026-09-20 추가).
-    check("OpenAPI 에 admin 경로 19개 노출", len(admin_paths) == 19, str(admin_paths))
+    # 21 = 19 + /admin/traffic/analytics(기간별 분석)·/admin/traffic/internal(내부 접속 제외, 2026-12-30 추가).
+    #      두 경로의 무인증 401 은 verify_traffic_analytics.py 5절이 확인한다.
+    check("OpenAPI 에 admin 경로 21개 노출", len(admin_paths) == 21, str(admin_paths))
 
     r1 = client.post("/api/v1/admin/login", json={"password": "wrong-password"})
     check("틀린 비밀번호 → 401", r1.status_code == 401, str(r1.status_code))

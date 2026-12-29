@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 os.environ.setdefault("PUBLIC_DATA_API_KEY", "verify-only")
@@ -25,8 +25,8 @@ from app.cache.memory import MemoryCache
 from app.config import settings
 from app.repositories.summary_repo import SummaryRepository, source_hash
 from app.services.summary_batch_service import process_one
-from app.services import spot_detail_service, festival_detail_service
-from scripts import build_spot_summaries, build_festival_summaries
+from app.services import course_summary_service, spot_detail_service, festival_detail_service
+from scripts import build_spot_summaries, build_festival_summaries, refresh_summaries
 
 SOURCE = "이 공원에는 숲을 따라 걷는 산책로와 지역의 전통 문화를 소개하는 전시 공간이 있습니다."
 SUMMARY = "숲속 산책로를 걸으며 자연을 감상할 수 있는 공원입니다. 지역 전통 문화를 소개하는 전시 공간도 있습니다."
@@ -38,6 +38,28 @@ class HybridTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(self.temp.cleanup)
         self.repo = SummaryRepository(self.temp.name, "test-4b")
         self.local = OllamaSummarizer("http://local.invalid", "test-4b")
+
+    async def test_home_slides_deduplicate_concurrent_requests(self):
+        from app.api import places
+        cache = MemoryCache()
+
+        async def fake(code, *args):
+            await asyncio.sleep(0)
+            item = SimpleNamespace(image_url="image", model_dump=lambda **kw: {"region": code})
+            return SimpleNamespace(trending=[SimpleNamespace(image_url=None)], hidden_picks=[item])
+
+        with patch.object(places.featured_service, "build_featured_response", side_effect=fake) as build:
+            first, second = await asyncio.gather(*(places.province_slides(None, None, cache) for _ in range(2)))
+            self.assertEqual(first, second)
+            self.assertEqual(len({x["region"] for x in first}), 9)
+            self.assertEqual(build.await_count, 9)
+
+    async def test_refresh_report_survives_restart(self):
+        self.assertEqual(self.repo.refresh_report(), {})
+        self.repo.save_report("partial", "2026-12-18T03:40:00+09:00", {"success": 3, "failed": 1})
+        report = SummaryRepository(self.temp.name, "test-4b").refresh_report()
+        self.assertEqual(report["status"], "partial")
+        self.assertEqual(report["counts"], {"success": 3, "failed": 1})
 
     async def generate(self, source=SOURCE, content_id=1, kind="spot"):
         model = SimpleNamespace(summarize=AsyncMock(return_value=SUMMARY))
@@ -60,6 +82,85 @@ class HybridTests(unittest.IsolatedAsyncioTestCase):
             if route.path.endswith(("recommend", "arrange")):
                 self.assertIn(get_course_summarizer, calls)
                 self.assertNotIn(get_summarizer, calls)
+
+    async def test_concurrent_spot_detail_requests_share_upstream_fetch(self):
+        async def fetch(_content_id):
+            await asyncio.sleep(0)
+            return {"overview": SOURCE, "firstimage": "https://tong.visitkorea.or.kr/cms/resource/test.jpg"}
+
+        cache = MemoryCache()
+        with patch.object(spot_detail_service.tourapi_detail_client, "fetch_detail_common",
+                          AsyncMock(side_effect=fetch)) as upstream:
+            results = await asyncio.gather(*(
+                spot_detail_service.get_image_url(123, cache) for _ in range(8)
+            ))
+        upstream.assert_awaited_once_with(123)
+        self.assertEqual(results, ["https://tong.visitkorea.or.kr/cms/resource/test.jpg"] * 8)
+
+    async def test_course_summary_fallback_respects_remaining_budget(self):
+        async def fallback(_course_text):
+            await asyncio.Event().wait()
+
+        model = SimpleNamespace(
+            summarize_course_pack=AsyncMock(return_value=(None, None)),
+            summarize_course=AsyncMock(side_effect=fallback),
+        )
+        spots = [SimpleNamespace(id=i, name=f"장소 {i}", category="cafe", slot_label="카페") for i in (1, 2)]
+        timeout_spy = Mock(wraps=asyncio.timeout)
+        with patch.object(course_summary_service, "time", SimpleNamespace(monotonic=Mock(side_effect=[1.0, 1.05]))), \
+             patch.object(settings, "course_summary_enabled", True), \
+             patch.object(settings, "course_summary_timeout_sec", 0.2), \
+             patch.object(course_summary_service, "asyncio", SimpleNamespace(timeout=timeout_spy)):
+            result = await asyncio.wait_for(
+                course_summary_service.build_course_ai_pack(spots, [], None, model, MemoryCache()),
+                timeout=1,
+            )
+        model.summarize_course.assert_awaited_once()
+        self.assertEqual(result, (None, None))
+        self.assertEqual(timeout_spy.call_count, 2)
+        self.assertAlmostEqual(timeout_spy.call_args.args[0], 0.15)
+
+    async def test_summary_refresh_resumes_and_rechecks_changed_sources(self):
+        model = SimpleNamespace(summarize=AsyncMock(return_value=SUMMARY))
+        load_source = AsyncMock(return_value=SOURCE)
+        with self.repo.batch_lock():
+            positions = self.repo.refresh_positions()
+            await refresh_summaries.refresh_source(
+                "spot", [2, 1], load_source, self.repo, model, positions, limit=1, seconds=2,
+            )
+            self.assertEqual(self.repo.refresh_positions(), {"spot": 1})
+            positions = self.repo.refresh_positions()
+            await refresh_summaries.refresh_source(
+                "spot", [2, 1], load_source, self.repo, model, positions, limit=2, seconds=2,
+            )
+            self.assertEqual([call.args[0] for call in load_source.await_args_list], [1, 2, 1])
+            self.assertEqual(model.summarize.await_count, 2)
+            load_source.return_value = SOURCE + " 입구가 바뀌었습니다."
+            await refresh_summaries.refresh_source(
+                "spot", [1, 2], load_source, self.repo, model, positions, limit=1, seconds=2,
+            )
+        self.assertEqual(model.summarize.await_count, 3)
+        self.assertIn("입구가 바뀌었습니다", self.repo.load("spot", 2)["source"])
+
+    async def test_summary_refresh_leaves_quota_limited_item_for_next_run(self):
+        load_source = AsyncMock(side_effect=[SOURCE, build_spot_summaries.QuotaExhausted()])
+        model = SimpleNamespace(summarize=AsyncMock(return_value=SUMMARY))
+        with self.repo.batch_lock(), self.assertRaises(build_spot_summaries.QuotaExhausted):
+            await refresh_summaries.refresh_source(
+                "festival", [1, 2], load_source, self.repo, model, {}, limit=2, seconds=2,
+            )
+        self.assertEqual(self.repo.refresh_positions(), {"festival": 1})
+
+    async def test_summary_change_feed_filters_to_registered_spots_and_caps_pages(self):
+        upstream = AsyncMock(side_effect=[
+            ([{"contentid": "123"}, {"contentid": "999"}, {"contentid": "bad"}], 450),
+            ([{"contentid": 456}, {"contentid": "123"}], 450),
+            ([{"contentid": "789"}], 450),
+        ])
+        with patch.object(refresh_summaries.tourapi_client, "fetch_service_page", upstream):
+            self.assertEqual(await refresh_summaries.recently_modified_spots({123, 456, 789, 100}), {123, 456, 789})
+        self.assertEqual([call.kwargs["page_no"] for call in upstream.await_args_list], [1, 2, 3])
+        self.assertTrue(all(call.args[1]["modifiedtime"].isdigit() for call in upstream.await_args_list))
 
     async def test_structured_summary_success(self):
         with patch.object(self.local, "_chat", AsyncMock(return_value=json.dumps({"summary": SUMMARY}))) as chat:

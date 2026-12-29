@@ -107,7 +107,7 @@ node("githubactions", 140, 850, "GitHub Actions", "CI · 의존성 감사 · 30�
 VX, VY, VW, VH = 330, 150, 850, 780
 box(VX, VY, VW, VH, 26)
 icon("naver", VX + 30, VY + 30, 26)
-text(VX + 52, VY + 36, "NAVER Cloud VM 1대 · Docker Compose · 컨테이너 8개", 15, 700, "#1F2328", "start")
+text(VX + 52, VY + 36, "NAVER Cloud VM 1대 · Docker Compose · 컨테이너 9개", 15, 700, "#1F2328", "start")
 caption(VX + 6, VY + VH + 28, "Production", size=17)
 text(VX + 150, VY + VH + 28, "2 vCPU · 15GB · x86_64 · Rocky Linux", 13, 400, "#57606A", "start")
 
@@ -136,7 +136,7 @@ def tile(cy, name, title, sub, sub2=None, color=None):
     text(DX + 96, cy + 10, sub, 12, 400, "#57606A", "start")
     if sub2: text(DX + 96, cy + 28, sub2, 12, 400, "#57606A", "start")
 tile(DY + 118, "postgresql", "postgres 16", "회원 · 취향 · AI코스 · 후기", "공유코스 · 문의 · 방문로그")
-tile(DY + 262, "ollama", "ollama · Qwen", "로컬 LLM · 폴백용", "LLM_PROVIDER=ollama 일 때만")
+tile(DY + 262, "ollama", "ollama · Qwen", "로컬 LLM · 온보딩 취향 분석", "여행 팁 · 관광지/축제 요약")
 tile(DY + 406, "prometheus", "prometheus", "backend /metrics 수집", "Grafana는 nginx /prom/ 경유")
 tile(DY + 550, "python", "postgres-backup", "pg_dump 매일 · 로컬 14일 보관", "S3 호환 버킷으로 오프사이트")
 
@@ -165,15 +165,17 @@ text(RX + 22, 520, "외부 서비스 — backend만 호출 · 키는 서버에�
 add(f'<g transform="translate({RX+52},590)"><path d="M0,-22 C-12,-22 -20,-13 -20,-3 C-20,10 0,26 0,26 C0,26 20,10 20,-3 C20,-13 12,-22 0,-22 Z" fill="#E8371E"/><circle cx="0" cy="-4" r="7" fill="#FFFFFF"/></g>')
 text(RX + 52, 636, "SK Tmap", 14, 600)
 text(RX + 52, 654, "도보·차 이동시간", 12, 400, "#57606A")
-node("google", RX + 165, 586, "Google OAuth", "로그인", 36)
-# Gemini(2026-09-03 전환): 취향 추출·요약·팁 — 자유서술은 PII 마스킹 후 전송
-add(f'<g transform="translate({RX+275},586)"><path d="M0,-20 C2,-9 9,-2 20,0 C9,2 2,9 0,20 C-2,9 -9,2 -20,0 C-9,-2 -2,-9 0,-20 Z" fill="#4285F4"/></g>')
-text(RX + 275, 636, "Gemini API", 14, 600)
-text(RX + 275, 654, "취향 추출·요약·팁", 12, 400, "#57606A")
-add(f'<rect x="{RX+360}" y="566" width="40" height="40" rx="10" fill="#FFCD00"/>')
-icon("kakao", RX + 380, 586, 26, "#3C1E1E")
-text(RX + 380, 636, "Kakao OAuth", 14, 600)
-text(RX + 380, 654, "로그인", 12, 400, "#57606A")
+# Gemini는 코스 선택·설명 전용, 일반 AI는 로컬 Ollama (backend/app/config.py Hybrid routing)
+add(f'<g transform="translate({RX+185},586)"><path d="M0,-20 C2,-9 9,-2 20,0 C9,2 2,9 0,20 C-2,9 -9,2 -20,0 C-9,-2 -2,-9 0,-20 Z" fill="#4285F4"/></g>')
+text(RX + 185, 636, "Gemini API", 14, 600)
+text(RX + 185, 654, "코스 선택·설명", 12, 400, "#57606A")
+# 소셜 로그인 3종
+icon("google", RX + 305, 586, 32)
+add(f'<rect x="{RX+340}" y="568" width="36" height="36" rx="9" fill="#FFCD00"/>')
+icon("kakao", RX + 358, 586, 24, "#3C1E1E")
+icon("naver", RX + 411, 586, 30)
+text(RX + 358, 636, "소셜 로그인", 14, 600)
+text(RX + 358, 654, "Google · Kakao · Naver", 12, 400, "#57606A")
 caption(RX + 6, 700, "External")
 
 # 운영·감시

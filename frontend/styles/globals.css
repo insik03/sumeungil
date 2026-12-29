@@ -1101,11 +1101,21 @@ input:focus-visible,
   /* 대표 지적(2026-08-16, 3차) — 평소에도 켜져 있던 box-shadow(--shadow-lg)가 카드 주변에
      늘 보이는 "경계"로 읽혔다(글로우를 없애니 더 도드라짐). 평상시엔 그림자를 아예 빼고,
      hover 팝업(아래 :hover 규칙)에서만 뜨는 느낌을 준다. */
-  background-image: linear-gradient(180deg, rgba(5, 14, 27, 0) 38%, rgba(5, 14, 27, 0.86) 100%),
-    var(--slide-photo);
-  background-size: cover;
-  background-position: center;
+  background-color: var(--g-700);
   transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.35s ease;
+}
+.hero-carousel__photo,
+.hero-carousel__card--photo::after {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.hero-carousel__photo { object-fit: cover; }
+.hero-carousel__card--photo::after {
+  content: "";
+  background: linear-gradient(180deg, transparent 38%, rgb(5 14 27 / 86%) 100%);
+  pointer-events: none;
 }
 /* 대표 지시(2026-08-16) — 기존 scale(1.015)는 카드 자기 박스 안에서만 미세하게 커져
    "확대되는 게 안 보인다"는 느낌이었다. .featured-card__media와 같은 "사진이 카드 밖으로
@@ -4913,15 +4923,40 @@ input:focus-visible,
 .visit-tip-chart {
   display: flex;
   align-items: flex-end;
-  gap: 3px;
-  height: 72px;
-  padding-top: var(--sp-4); /* 마커(●/▲)가 막대 위에 얹힐 공간 */
+  gap: clamp(1px, 0.25vw, 3px);
+  height: 116px;
+  padding-top: 14px;
   overflow-x: auto;
 }
+.visit-tip-chart__reading {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: var(--gray-700);
+  font-weight: 700;
+}
+.visit-tip-chart__plot {
+  position: relative;
+  width: 100%;
+  height: 76px;
+  flex: none;
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+}
+.visit-tip-chart__col[aria-pressed="true"] .visit-tip-chart__daylabel {
+  color: var(--g-500);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.visit-tip-chart__col:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
 .visit-tip-chart__col {
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  padding: 0;
   position: relative;
   flex: 1 1 0;
-  min-width: 16px;
+  min-width: 15px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -4932,7 +4967,7 @@ input:focus-visible,
   width: 100%;
   max-width: 22px;
   border-radius: 3px 3px 0 0;
-  min-height: 3px;
+  min-height: 0;
 }
 .visit-tip-chart__bar--low {
   background: var(--level-low);
@@ -4948,7 +4983,7 @@ input:focus-visible,
 }
 .visit-tip-chart__marker {
   position: absolute;
-  top: -2px;
+  top: -14px;
   font-size: 9px;
   line-height: 1;
 }
@@ -5656,6 +5691,31 @@ input:focus-visible,
   margin-inline: auto;
 }
 
+/* 데스크톱 관광지 상세에서는 왼쪽 hero + 소개의 실제 높이가 사진 높이를 결정한다.
+   슬라이더를 일반 흐름에서 분리해 고정 비율이 그리드 행의 높이를 역으로 늘리지 않게 한다. */
+@media (min-width: 1024px) {
+  .spot-detail__photo {
+    position: relative;
+    align-self: stretch;
+    min-height: 0;
+    margin-bottom: 0;
+  }
+
+  .spot-detail__photo > .photo-carousel {
+    position: absolute;
+    inset: 0;
+  }
+
+  .spot-detail__photo .photo-carousel__track,
+  .spot-detail__photo .photo-carousel__slide {
+    height: 100%;
+  }
+
+  .spot-detail__photo .photo-carousel__slide {
+    aspect-ratio: auto;
+  }
+}
+
 /* =========================================================================
    §36(신규) — 축제 상세 페이지(`/festival/[id]`, FestivalDetailContent.tsx). .spot-detail의
    1열 세로 섹션 스택 레이아웃을 그대로 승계한다(신규 레이아웃 발명 금지).
@@ -5939,6 +5999,12 @@ input:focus-visible,
 }
 .planner-form__submit {
   align-self: flex-start;
+}
+.plan-result__basis {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 700;
 }
 .plan-result {
   margin-top: var(--sp-6);
@@ -6867,6 +6933,16 @@ input:focus-visible,
 .admin-path code { font-family: var(--admin-mono); font-size: 12.5px; color: var(--admin-muted); word-break: break-all; }
 .admin-path__meta { font-size: 11.5px; color: var(--admin-faint); }
 .admin-path b { margin-left: auto; font-variant-numeric: tabular-nums; }
+
+/* --- 트래픽 분석 (2026-12-30) — 기존 트래픽 탭 부품을 그대로 쓰고 모자란 것만 더한다 --- */
+.admin-traffic__filter { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
+.admin-traffic__caveat--alert { border-left-color: var(--admin-danger-strong); color: var(--admin-text); }
+.admin-traffic__caption--after { margin: 10px 0 0; }
+.admin-traffic__gap { height: 14px; }
+.admin-bars--wide .admin-bar__label { width: 132px; }
+.admin-bars--wide .admin-bar__value { width: 48px; }
+.admin-paths--gap { margin-top: 10px; }
+.admin-path .admin-path__meta:last-child { margin-left: auto; }
 
 @media (max-width: 640px) {
   .admin-bar__value { width: auto; }

@@ -116,7 +116,7 @@ async def build_daily_summary(
         prev = next((d for d in traffic.get("daily", []) if d["day"] == yesterday), None)
         if prev:
             lines.append(
-                f"· 어제({yesterday[5:]}) 방문자 {prev['visitors']}명(추정) · 조회 {prev['hits']}회"
+                f"· 어제({yesterday[5:]}) 방문자 {prev['visitors']}명(추정) · 전체 요청 {prev['hits']}건"
             )
         else:
             lines.append(f"· 어제({yesterday[5:]}) 방문 기록 없음")
@@ -159,7 +159,7 @@ async def build_server_status(
     try:
         traffic = await db.aread(_tx)
         lines.append(
-            f"· 오늘 방문자 {traffic['today_visitors']}명(추정) · 조회 {traffic['today_hits']}회"
+            f"· 오늘 방문자 {traffic['today_visitors']}명(추정) · 전체 요청 {traffic['today_hits']}건"
         )
     except Exception:  # noqa: BLE001
         lines.append("· 오늘 방문 집계: 조회 실패(DB 확인 필요)")

@@ -1,5 +1,6 @@
 "use client";
 
+import { congestionValue } from "../../lib/congestionDisplay";
 import { useEffect, useRef, useState } from "react";
 import { SpotCard } from "../../lib/api";
 import { matchTier } from "../../lib/matchTier";
@@ -202,7 +203,7 @@ function buildPopupContent(spot: SpotCard): string {
   const congestionBadge = document.createElement("span");
   congestionBadge.className = `badge ${spot.congestion ? levelMeta.badgeClass : "badge--unknown"}`;
   congestionBadge.textContent = spot.congestion
-    ? levelMeta.label + (spot.congestion.index != null ? ` ${Math.round(spot.congestion.index)}%` : "")
+    ? levelMeta.label + (spot.congestion.index != null ? ` ${congestionValue(spot.congestion.index)}%` : "")
     : "예상 혼잡도 정보없음";
   badgeRow.appendChild(congestionBadge);
 

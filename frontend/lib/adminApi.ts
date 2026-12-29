@@ -134,6 +134,9 @@ export interface AdminUserList {
 /** 서버 상태(2026-08-23) — DB 없이 Prometheus만 본다. reachable=false면 나머지는 전부 null. */
 export interface AdminServerStatus {
   reachable: boolean;
+  cpu_pct: number | null;
+  ram_pct: number | null;
+  api_errors: Record<string, number> | null;
   backend_up: boolean | null;
   requests_24h: number | null;
   avg_response_ms: number | null;
@@ -166,7 +169,14 @@ export function isAutoHidden(
 
 // --- 운영 트래픽 (부록 X) ----------------------------------------------------
 
-export interface AdminTrafficDay { day: string; visitors: number; hits: number }
+export interface AdminTrafficDay {
+  day: string;
+  visitors: number;
+  hits: number;
+  page_visitors: number;
+  page_views: number;
+  api_hits: number;
+}
 export interface AdminTrafficPath { path: string; hits: number }
 export interface AdminTrafficHour { hour: number; hits: number }
 
@@ -187,6 +197,13 @@ export interface AdminTraffic {
   today_visitors: number;
   today_hits: number;
   today_top_hits: number;
+  today_page_visitors: number;
+  recent_active: number;
+  today_page_views: number;
+  today_api_hits: number;
+  review_since: string;
+  review_visitors: number;
+  review_page_views: number;
   daily: AdminTrafficDay[];
   top_paths: AdminTrafficPath[];
   hourly: AdminTrafficHour[];
@@ -372,6 +389,14 @@ export interface AdminAiStatus {
   last_429_at: string | null;
   last_success_at: string | null;
   fallback_suspected: boolean;
+  gemini_calls: number;
+  gemini_avg_ms: number | null;
+  gemini_configured: boolean;
+  naver_configured: boolean;
+  refresh_enabled: boolean;
+  refresh_status: string;
+  refresh_at: string | null;
+  refresh_counts: Record<string, number>;
   course_llm_used_today: number;
   course_llm_cap_global: number;
   course_llm_cap_per_user: number;
@@ -404,6 +429,79 @@ export async function replyInquiry(inquiryId: number, reply: string): Promise<Ad
       body: JSON.stringify({ reply }),
     },
     "답변을 등록하지 못했습니다.",
+  );
+}
+
+// --- 트래픽 분석 (2026-12-30) — backend/app/schemas/admin.py 와 1:1 ------------
+// category: human(사람 추정) | bot | monitor | unknown(미분류) | internal(내부 테스트)
+
+export interface AdminTrafficCategoryRow {
+  day: string;
+  category: string;
+  sessions: number;
+  visitors: number;
+  page_views: number;
+  hits: number;
+}
+
+export interface AdminTrafficAnalytics {
+  start: string;
+  end: string;
+  /** 세션 수집을 시작한 날. 그 이전 날짜에는 분석 데이터가 없다(0 이 아니라 "없음"). */
+  collected_since: string | null;
+  geo_enabled: boolean;
+  internal_excluded: boolean;
+  daily: AdminTrafficCategoryRow[];
+  categories: AdminTrafficCategoryRow[];
+  countries: { country: string; category: string; visitors: number; sessions: number }[];
+  referrers: { ref_type: string; ref_host: string; sessions: number }[];
+  browsers: { name: string; sessions: number }[];
+  devices: { name: string; sessions: number }[];
+  engagement: {
+    sessions: number;
+    page_views: number;
+    avg_duration_sec: number | null;
+    bounce_rate: number | null;
+  };
+  surge: {
+    day: string;
+    hits: number;
+    baseline_days: number;
+    baseline_avg: number | null;
+    ratio: number | null;
+    is_surge: boolean;
+  } | null;
+  repeaters: {
+    day: string;
+    ip_hash: string;
+    category: string;
+    country: string;
+    hits: number;
+    page_views: number;
+    started_at: string;
+    last_seen: string;
+    per_min: number;
+  }[];
+  top_paths: AdminTrafficPath[];
+  hourly: AdminTrafficHour[];
+  retention_days: number;
+  generated_at: string;
+}
+
+export async function fetchAdminTrafficAnalytics(start: string, end: string): Promise<AdminTrafficAnalytics> {
+  return adminFetch<AdminTrafficAnalytics>(
+    `/traffic/analytics?start=${start}&end=${end}`,
+    { method: "GET" },
+    "트래픽 분석을 불러오지 못했습니다.",
+  );
+}
+
+/** 이 브라우저를 방문 통계에서 제외/복귀. 쿠키는 서버가 HttpOnly 로 심는다. */
+export async function setAdminInternalExclude(enabled: boolean): Promise<void> {
+  await adminFetch<{ ok: boolean }>(
+    "/traffic/internal",
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled }) },
+    "통계 제외 설정을 바꾸지 못했습니다.",
   );
 }
 

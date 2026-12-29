@@ -2,22 +2,19 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { fetchFeatured } from "../lib/api";
+import type { FeaturedResponse } from "../lib/api";
 import { withRegionCode } from "../lib/regionQuery";
-import { SIDO_REGIONS } from "./regions/constants";
 
 interface CoursePromoProps {
   /** 선택된 지역(sigungu_cd). FeaturedSpots/ThemeCollections와 동일 원칙. */
   regionCode?: string | null;
+  featured: FeaturedResponse | null;
 }
 
 /** 6~7초 사이 임의 값 — 매 전환마다 미세하게 다른 간격이라 기계적으로 째깍거리는 느낌을 줄인다. */
 function nextIntervalMs(): number {
   return 6000 + Math.random() * 1000;
 }
-
-/** 시도 대표지역 무작위 2곳(§33-1 근거) — 최대 2콜만 추가한다. */
-const MAX_EXTRA_SIDO_CALLS = 2;
 
 function prefersReducedMotion(): boolean {
   if (typeof window === "undefined") return false;
@@ -37,12 +34,7 @@ function shuffle<T>(arr: T[]): T[] {
  * §22/§24(03-design-spec.md) — Acenda 레퍼런스의 "EXPLORE MALDIVES" 다크 풀블리드 사진 섹션을
  * 흡수한 홈 신규 섹션. 큰 헤드라인 + /course(AI 추천 코스) CTA로 재해석했다.
  *
- * §33-1(2026-07-29, 03-design-spec.md, 대표 피드백) — 정적 사진 1장(hidden_picks[0])을
- * "관광지 사진 무작위 슬라이드(크로스페이드)"로 바꾼다. 사진 풀은 (a) 현재 지역의
- * fetchFeatured trending+hidden_picks 전부 + (b) SIDO_REGIONS(§29, 검증된 시도 대표지역 상수 —
- * 코드를 새로 지어내지 않는다)에서 무작위 2개 시도를 추가로 호출한 trending+hidden_picks —
- * 를 합쳐 "전국 무작위" 느낌을 낸다(신규 API 없음, 기존 fetchFeatured 재호출만 늘렸다 —
- * 최대 1(현재 지역)+2(무작위 시도)=3콜). null image_url은 제외하고 풀 전체를 셔플한다.
+ * 추천 목록의 사진을 재사용하고 배너가 보일 때만 전환한다.
  *
  * 크로스페이드는 이미지 2겹(레이어 A/B)을 opacity로만 스왑한다 — Hero.tsx 캐러셀에서
  * scrollIntoView/track.scrollTo류가 페이지 세로 스크롤까지 끌고 간 버그(대표 리포트 2건)의
@@ -53,75 +45,41 @@ function shuffle<T>(arr: T[]): T[] {
  * Hero.tsx 자동 순환과 동일 원칙). 사진이 0장이면 기존 폴백(잉크→딥그린 그라디언트)을 그대로
  * 쓴다 — 이 섹션 자체를 숨기지 않는다(카피·CTA는 정적이라 사진 실패와 무관하게 항상 노출 가능).
  */
-export default function CoursePromo({ regionCode }: CoursePromoProps) {
+export default function CoursePromo({ regionCode, featured }: CoursePromoProps) {
   const [pool, setPool] = useState<string[]>([]);
-  const [poolReady, setPoolReady] = useState(false);
+  const [visible, setVisible] = useState(false);
   const [frontLayer, setFrontLayer] = useState<0 | 1>(0);
   const [layerSrc, setLayerSrc] = useState<[string | null, string | null]>([null, null]);
 
   const poolRef = useRef<string[]>([]);
   const posRef = useRef(0);
   const frontLayerRef = useRef<0 | 1>(0);
+  const sectionRef = useRef<HTMLElement>(null);
 
-  // 사진 풀 로딩 — 지역이 바뀔 때마다 다시 셔플(§33-1).
   useEffect(() => {
-    const controller = new AbortController();
-    let cancelled = false;
+    const section = sectionRef.current;
+    if (!section) return;
+    const observer = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting));
+    observer.observe(section);
+    return () => observer.disconnect();
+  }, []);
 
-    setPoolReady(false);
-    setPool([]);
-    setLayerSrc([null, null]);
-    setFrontLayer(0);
-    poolRef.current = [];
-    posRef.current = 0;
-    frontLayerRef.current = 0;
-
-    async function loadPool() {
-      const extraSidos = shuffle(SIDO_REGIONS).slice(0, MAX_EXTRA_SIDO_CALLS);
-      const calls = [
-        fetchFeatured(regionCode ?? undefined, 4, controller.signal),
-        ...extraSidos.map((sido) => fetchFeatured(sido.regionCode, 4, controller.signal)),
-      ];
-      const results = await Promise.allSettled(calls);
-      if (cancelled || controller.signal.aborted) return;
-
-      const urls: string[] = [];
-      results.forEach((r) => {
-        if (r.status !== "fulfilled") return;
-        r.value.trending.forEach((s) => {
-          if (s.image_url) urls.push(s.image_url);
-        });
-        r.value.hidden_picks.forEach((s) => {
-          if (s.image_url) urls.push(s.image_url);
-        });
-      });
-
-      const uniqueShuffled = shuffle(Array.from(new Set(urls)));
-      poolRef.current = uniqueShuffled;
-      setPool(uniqueShuffled);
-      setPoolReady(true);
-    }
-
-    loadPool();
-
-    return () => {
-      cancelled = true;
-      controller.abort();
-    };
-  }, [regionCode]);
-
-  // 풀이 준비되면 첫 사진을 레이어0에 세팅.
   useEffect(() => {
-    if (pool.length === 0) return;
+    const photoUrls = [...(featured?.trending ?? []), ...(featured?.hidden_picks ?? [])]
+      .map((spot) => spot.image_url)
+      .filter((url): url is string => Boolean(url));
+    const nextPool = shuffle([...new Set(photoUrls)]);
+    poolRef.current = nextPool;
+    setPool(nextPool);
     posRef.current = 0;
     frontLayerRef.current = 0;
     setFrontLayer(0);
-    setLayerSrc([pool[0], null]);
-  }, [pool]);
+    setLayerSrc([nextPool[0] ?? null, null]);
+  }, [featured]);
 
   // 6~7초 크로스페이드 — 사진 2장 이상 + prefers-reduced-motion이 아닐 때만 순환한다.
   useEffect(() => {
-    if (pool.length < 2 || prefersReducedMotion()) return;
+    if (!visible || pool.length < 2 || prefersReducedMotion()) return;
 
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout>;
@@ -151,13 +109,13 @@ export default function CoursePromo({ regionCode }: CoursePromoProps) {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [pool.length]);
+  }, [pool, visible]);
 
-  const hasPhotos = poolReady && pool.length > 0;
+  const hasPhotos = visible && pool.length > 0;
   const className = `course-promo${hasPhotos ? " course-promo--photo" : ""}`;
 
   return (
-    <section className={className} aria-labelledby="coursePromoHeading">
+    <section className={className} ref={sectionRef} aria-labelledby="coursePromoHeading">
       {hasPhotos && (
         <div className="course-promo__photos" aria-hidden="true">
           {([0, 1] as const).map((layer) => {

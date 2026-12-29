@@ -103,6 +103,10 @@ services:
     restart: unless-stopped
     environment:
       SUMMARY_STORE_DIR: /app/data/ai-summaries
+      SUMMARY_REFRESH_ENABLED: ${SUMMARY_REFRESH_ENABLED:-true}
+      # 트래픽 분석의 국가 판별용 로컬 DB(2026-12-30). 파일이 없으면 국가만 "미확인"으로 남고
+      # 나머지는 정상 동작한다. 파일 준비는 DEPLOY.md "국가 판별 DB" 참고.
+      GEOIP_DB_PATH: /app/geoip/country.mmdb
     # 런타임 시크릿/설정. 이미지에는 굽지 않는다(.dockerignore 가 .env 제외).
     # config.py 는 /app/.env 가 없으면 프로세스 환경변수를 그대로 읽는다.
     env_file:
@@ -112,6 +116,7 @@ services:
     # postgres 서비스의 postgres-data 볼륨이다.
     volumes:
       - sumeungil-data:/app/data
+      - ./geoip:/app/geoip:ro
     expose:
       - "8000"
     depends_on:
